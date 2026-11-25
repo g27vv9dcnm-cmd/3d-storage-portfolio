@@ -1,0 +1,655 @@
+{
+  "rooms": {
+    "sample-room": {
+      "name": "サンプルの部屋",
+      "width": 360,
+      "depth": 270,
+      "height": 240,
+      "floor": "oak",
+      "wall": "#e6e3dc",
+      "order": 0,
+      "sample": true,
+      "createdAt": 1793368800000,
+      "updatedAt": 1793368800000
+    }
+  },
+  "furniture": {
+    "f-closet": {
+      "roomId": "sample-room",
+      "name": "押し入れ",
+      "type": "closet",
+      "x": -140,
+      "z": -50,
+      "rotation": 90,
+      "width": 170,
+      "depth": 80,
+      "height": 240,
+      "color": "#c9a97e",
+      "layout": {
+        "rows": [
+          {
+            "h": 0.2,
+            "cells": [
+              {
+                "id": "cl1",
+                "kind": "slide",
+                "w": 1,
+                "label": "天袋"
+              }
+            ]
+          },
+          {
+            "h": 0.42,
+            "cells": [
+              {
+                "id": "cl2",
+                "kind": "slide",
+                "w": 1,
+                "label": "上段"
+              }
+            ]
+          },
+          {
+            "h": 0.38,
+            "cells": [
+              {
+                "id": "cl3",
+                "kind": "slide",
+                "w": 1,
+                "label": "下段"
+              }
+            ]
+          }
+        ]
+      },
+      "sample": true,
+      "createdAt": 1793368800000,
+      "updatedAt": 1793368800000
+    },
+    "f-bookshelf": {
+      "roomId": "sample-room",
+      "name": "本棚",
+      "type": "bookshelf",
+      "x": -55,
+      "z": -120,
+      "rotation": 0,
+      "width": 80,
+      "depth": 30,
+      "height": 180,
+      "color": "#b98a5e",
+      "layout": {
+        "rows": [
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "bs1",
+                "kind": "shelf",
+                "w": 1
+              }
+            ]
+          },
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "bs2",
+                "kind": "shelf",
+                "w": 1
+              }
+            ]
+          },
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "bs3",
+                "kind": "shelf",
+                "w": 1
+              }
+            ]
+          },
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "bs4",
+                "kind": "shelf",
+                "w": 1
+              }
+            ]
+          },
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "bs5",
+                "kind": "shelf",
+                "w": 1
+              }
+            ]
+          }
+        ]
+      },
+      "sample": true,
+      "createdAt": 1793368800000,
+      "updatedAt": 1793368800000
+    },
+    "f-chest": {
+      "roomId": "sample-room",
+      "name": "タンス",
+      "type": "chest",
+      "x": 45,
+      "z": -112.5,
+      "rotation": 0,
+      "width": 90,
+      "depth": 45,
+      "height": 110,
+      "color": "#8b5e3c",
+      "layout": {
+        "rows": [
+          {
+            "h": 0.75,
+            "cells": [
+              {
+                "id": "ch1l",
+                "kind": "drawer",
+                "w": 1
+              },
+              {
+                "id": "ch1r",
+                "kind": "drawer",
+                "w": 1
+              }
+            ]
+          },
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "ch2",
+                "kind": "drawer",
+                "w": 1
+              }
+            ]
+          },
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "ch3",
+                "kind": "drawer",
+                "w": 1
+              }
+            ]
+          },
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "ch4",
+                "kind": "drawer",
+                "w": 1
+              }
+            ]
+          }
+        ]
+      },
+      "sample": true,
+      "createdAt": 1793368800000,
+      "updatedAt": 1793368800000
+    },
+    "f-desk": {
+      "roomId": "sample-room",
+      "name": "デスク",
+      "type": "desk",
+      "x": 150,
+      "z": 40,
+      "rotation": 270,
+      "width": 120,
+      "depth": 60,
+      "height": 72,
+      "color": "#d4b48c",
+      "layout": {
+        "rows": [
+          {
+            "h": 0.22,
+            "cells": [
+              {
+                "id": "dk1",
+                "kind": "drawer",
+                "w": 2,
+                "label": "センター引き出し"
+              },
+              {
+                "id": "dk2",
+                "kind": "drawer",
+                "w": 1,
+                "label": "袖・1段目"
+              }
+            ]
+          },
+          {
+            "h": 0.39,
+            "cells": [
+              {
+                "id": "dkv1",
+                "kind": "void",
+                "w": 2
+              },
+              {
+                "id": "dk3",
+                "kind": "drawer",
+                "w": 1,
+                "label": "袖・2段目"
+              }
+            ]
+          },
+          {
+            "h": 0.39,
+            "cells": [
+              {
+                "id": "dkv2",
+                "kind": "void",
+                "w": 2
+              },
+              {
+                "id": "dk4",
+                "kind": "drawer",
+                "w": 1,
+                "label": "袖・3段目"
+              }
+            ]
+          }
+        ]
+      },
+      "sample": true,
+      "createdAt": 1793368800000,
+      "updatedAt": 1793368800000
+    },
+    "f-colorbox": {
+      "roomId": "sample-room",
+      "name": "カラーボックス",
+      "type": "colorbox",
+      "x": 165.5,
+      "z": -49,
+      "rotation": 270,
+      "width": 42,
+      "depth": 29,
+      "height": 88,
+      "color": "#f2f1ec",
+      "layout": {
+        "rows": [
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "cb1",
+                "kind": "shelf",
+                "w": 1
+              }
+            ]
+          },
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "cb2",
+                "kind": "shelf",
+                "w": 1
+              }
+            ]
+          },
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "cb3",
+                "kind": "shelf",
+                "w": 1
+              }
+            ]
+          }
+        ]
+      },
+      "sample": true,
+      "createdAt": 1793368800000,
+      "updatedAt": 1793368800000
+    },
+    "f-bed": {
+      "roomId": "sample-room",
+      "name": "ベッド",
+      "type": "bed",
+      "x": -82.5,
+      "z": 87.5,
+      "rotation": 180,
+      "width": 195,
+      "depth": 95,
+      "height": 45,
+      "color": "#a67b5b",
+      "layout": {
+        "rows": [
+          {
+            "h": 1,
+            "cells": [
+              {
+                "id": "bd1",
+                "kind": "drawer",
+                "w": 1,
+                "label": "ベッド下・左"
+              },
+              {
+                "id": "bd2",
+                "kind": "drawer",
+                "w": 1,
+                "label": "ベッド下・右"
+              }
+            ]
+          }
+        ]
+      },
+      "sample": true,
+      "createdAt": 1793368800000,
+      "updatedAt": 1793368800000
+    }
+  },
+  "items": {
+    "i-001": {
+      "roomId": "sample-room",
+      "furnitureId": "f-bookshelf",
+      "cellId": "bs1",
+      "name": "アルバム",
+      "note": "卒業アルバムと旅行の写真",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793368800000,
+      "updatedAt": 1793368800000
+    },
+    "i-002": {
+      "roomId": "sample-room",
+      "furnitureId": "f-bookshelf",
+      "cellId": "bs2",
+      "name": "漫画 1〜40巻",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793368860000,
+      "updatedAt": 1793368860000
+    },
+    "i-003": {
+      "roomId": "sample-room",
+      "furnitureId": "f-bookshelf",
+      "cellId": "bs3",
+      "name": "文庫本",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793368920000,
+      "updatedAt": 1793368920000
+    },
+    "i-004": {
+      "roomId": "sample-room",
+      "furnitureId": "f-bookshelf",
+      "cellId": "bs3",
+      "name": "国語辞典",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793368980000,
+      "updatedAt": 1793368980000
+    },
+    "i-005": {
+      "roomId": "sample-room",
+      "furnitureId": "f-bookshelf",
+      "cellId": "bs4",
+      "name": "家電の取扱説明書",
+      "note": "青いファイルにまとめてある",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369040000,
+      "updatedAt": 1793369040000
+    },
+    "i-006": {
+      "roomId": "sample-room",
+      "furnitureId": "f-bookshelf",
+      "cellId": "bs5",
+      "name": "ゲーム機の箱",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369100000,
+      "updatedAt": 1793369100000
+    },
+    "i-007": {
+      "roomId": "sample-room",
+      "furnitureId": "f-chest",
+      "cellId": "ch1l",
+      "name": "靴下",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369160000,
+      "updatedAt": 1793369160000
+    },
+    "i-008": {
+      "roomId": "sample-room",
+      "furnitureId": "f-chest",
+      "cellId": "ch1r",
+      "name": "ハンカチ",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369220000,
+      "updatedAt": 1793369220000
+    },
+    "i-009": {
+      "roomId": "sample-room",
+      "furnitureId": "f-chest",
+      "cellId": "ch2",
+      "name": "Tシャツ",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369280000,
+      "updatedAt": 1793369280000
+    },
+    "i-010": {
+      "roomId": "sample-room",
+      "furnitureId": "f-chest",
+      "cellId": "ch3",
+      "name": "セーター",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369340000,
+      "updatedAt": 1793369340000
+    },
+    "i-011": {
+      "roomId": "sample-room",
+      "furnitureId": "f-chest",
+      "cellId": "ch4",
+      "name": "冬用パジャマ",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369400000,
+      "updatedAt": 1793369400000
+    },
+    "i-012": {
+      "roomId": "sample-room",
+      "furnitureId": "f-closet",
+      "cellId": "cl1",
+      "name": "扇風機",
+      "note": "11月から5月はここにしまう",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369460000,
+      "updatedAt": 1793369460000
+    },
+    "i-013": {
+      "roomId": "sample-room",
+      "furnitureId": "f-closet",
+      "cellId": "cl1",
+      "name": "ひな人形",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369520000,
+      "updatedAt": 1793369520000
+    },
+    "i-014": {
+      "roomId": "sample-room",
+      "furnitureId": "f-closet",
+      "cellId": "cl2",
+      "name": "来客用の布団",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369580000,
+      "updatedAt": 1793369580000
+    },
+    "i-015": {
+      "roomId": "sample-room",
+      "furnitureId": "f-closet",
+      "cellId": "cl3",
+      "name": "掃除機",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369640000,
+      "updatedAt": 1793369640000
+    },
+    "i-016": {
+      "roomId": "sample-room",
+      "furnitureId": "f-closet",
+      "cellId": "cl3",
+      "name": "加湿器",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369700000,
+      "updatedAt": 1793369700000
+    },
+    "i-017": {
+      "roomId": "sample-room",
+      "furnitureId": "f-desk",
+      "cellId": "dk1",
+      "name": "ハサミ",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369760000,
+      "updatedAt": 1793369760000
+    },
+    "i-018": {
+      "roomId": "sample-room",
+      "furnitureId": "f-desk",
+      "cellId": "dk1",
+      "name": "定規",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369820000,
+      "updatedAt": 1793369820000
+    },
+    "i-019": {
+      "roomId": "sample-room",
+      "furnitureId": "f-desk",
+      "cellId": "dk2",
+      "name": "充電ケーブル",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369880000,
+      "updatedAt": 1793369880000
+    },
+    "i-020": {
+      "roomId": "sample-room",
+      "furnitureId": "f-desk",
+      "cellId": "dk2",
+      "name": "乾電池（単3）",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793369940000,
+      "updatedAt": 1793369940000
+    },
+    "i-021": {
+      "roomId": "sample-room",
+      "furnitureId": "f-desk",
+      "cellId": "dk3",
+      "name": "印鑑",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793370000000,
+      "updatedAt": 1793370000000
+    },
+    "i-022": {
+      "roomId": "sample-room",
+      "furnitureId": "f-desk",
+      "cellId": "dk4",
+      "name": "家電の保証書",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793370060000,
+      "updatedAt": 1793370060000
+    },
+    "i-023": {
+      "roomId": "sample-room",
+      "furnitureId": "f-colorbox",
+      "cellId": "cb1",
+      "name": "救急箱",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793370120000,
+      "updatedAt": 1793370120000
+    },
+    "i-024": {
+      "roomId": "sample-room",
+      "furnitureId": "f-colorbox",
+      "cellId": "cb2",
+      "name": "爪切り",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793370180000,
+      "updatedAt": 1793370180000
+    },
+    "i-025": {
+      "roomId": "sample-room",
+      "furnitureId": "f-colorbox",
+      "cellId": "cb3",
+      "name": "延長コード",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793370240000,
+      "updatedAt": 1793370240000
+    },
+    "i-026": {
+      "roomId": "sample-room",
+      "furnitureId": "f-bed",
+      "cellId": "bd1",
+      "name": "夏用の掛け布団",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793370300000,
+      "updatedAt": 1793370300000
+    },
+    "i-027": {
+      "roomId": "sample-room",
+      "furnitureId": "f-bed",
+      "cellId": "bd2",
+      "name": "旅行用ポーチ",
+      "note": "",
+      "photo": null,
+      "sample": true,
+      "createdAt": 1793370360000,
+      "updatedAt": 1793370360000
+    }
+  }
+}

@@ -1,0 +1,1046 @@
+/* しまいどころ — edit-mode panel (SPEC §9, §10, §13.6). Colours come only from the tokens in index.html.
+   Everything is scoped to .ed (js/editor.js), and to .ed-catalog for the furniture catalog, which opens in
+   ui.openPanel outside the editor; app.css styles the panels around them. */
+
+/* ------------------------------------------------------------------ tokens */
+.ed, .ed-catalog {
+  --ed-shade: var(--ink);            /* darkest tone of the theme: recesses and edges in the front views */
+  --ed-tape-text: var(--tape-ink);   /* tape-coloured accents on a light tint (the tape itself in dark mode) */
+  --ed-ai-soft: var(--surface-2);
+  --ed-ai-ring: var(--line);
+  --ed-tape-soft: var(--surface-2);
+  --ed-danger-soft: var(--surface-2);
+  --ed-danger-veil: transparent;
+  --ed-hairline: var(--line);
+  --ed-h: 38px;                      /* control height with a mouse */
+  --ed-fs: 14px;                     /* text in inputs with a mouse */
+  --ed-pad: 16px;                    /* the panel's side padding (sticky bands reach the edges) */
+  --ed-ease: cubic-bezier(0.22, 0.9, 0.24, 1);
+}
+.ed {
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 12px 0 8px; color: var(--ink); line-height: 1.5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.ed, .ed-catalog) { --ed-shade: var(--bg); --ed-tape-text: var(--tape); }
+}
+:root[data-theme="dark"] :is(.ed, .ed-catalog) { --ed-shade: var(--bg); --ed-tape-text: var(--tape); }
+@supports (color: color-mix(in srgb, currentColor 50%, transparent)) {
+  .ed, .ed-catalog {
+    --ed-ai-soft: color-mix(in srgb, var(--ai) 10%, var(--surface));
+    --ed-ai-ring: color-mix(in srgb, var(--ai) 28%, transparent);
+    --ed-tape-soft: color-mix(in srgb, var(--tape) 24%, var(--surface));
+    --ed-danger-soft: color-mix(in srgb, var(--danger) 10%, var(--surface));
+    --ed-danger-veil: color-mix(in srgb, var(--danger) 34%, transparent);
+    --ed-hairline: color-mix(in srgb, var(--ink) 16%, transparent);
+  }
+}
+.app[data-layout="desktop"] .ed { --ed-pad: 20px; padding-top: 16px; }
+/* Touch: 44 px targets, and 16 px text so iOS does not zoom into a field. */
+.app[data-layout="mobile"] :is(.ed, .ed-catalog) { --ed-h: 44px; --ed-fs: 16px; }
+@media (pointer: coarse) { .ed, .ed-catalog { --ed-h: 44px; --ed-fs: 16px; } }
+
+:is(.ed, .ed-catalog) :where(p, h2, h3) { margin: 0; }
+.ed-ic { display: inline-grid; place-items: center; flex: none; line-height: 0; }
+.ed-ic.is-flipped { transform: scaleX(-1); }
+:is(.ed, .ed-catalog) .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+/* ------------------------------------------------------------------ top strip */
+.ed-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; }
+.ed-kicker {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px 4px 9px;
+  background: var(--tape); color: var(--tape-ink); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .04em;
+  transform: rotate(-1.4deg);
+  clip-path: polygon(0 10%, 3px 0, 100% 4%, calc(100% - 3px) 30%, 100% 58%, calc(100% - 2px) 100%, 2px 94%, 0 64%, 3px 36%);
+}
+.ed-back {
+  display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 62%; height: 40px;
+  margin-left: -10px; padding: 0 12px 0 6px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--ai); font-size: var(--fs-sm); font-weight: 700;
+}
+.ed-back-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-cam {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; height: 36px; margin-left: auto; padding: 0 12px 0 10px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink);
+  font-size: var(--fs-xs); font-weight: 700; white-space: nowrap;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+.ed-cam .ed-ic { color: var(--ai); }
+.app[data-layout="mobile"] .ed-cam, .app[data-layout="mobile"] .ed-back { height: 44px; }
+@media (pointer: coarse) { .ed-cam, .ed-back { height: 44px; } }
+
+/* ------------------------------------------------------------------ views, heads, sections */
+.ed-view { display: flex; flex-direction: column; gap: 20px; }
+.ed-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.ed-title {
+  max-width: 100%; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; line-height: 1.35;
+  color: var(--ink); overflow-wrap: anywhere;
+}
+.ed-titlebox { position: relative; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
+.ed-titlebox.is-pick { margin: -3px 0 -3px -8px; padding: 3px 8px; border-radius: var(--r-md); transition: background-color .15s; }
+.ed-title-chev { color: var(--ink-2); }
+.ed-title-overlay {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0;
+  font-size: 16px; cursor: pointer; -webkit-appearance: none; appearance: none;
+}
+.ed-titlebox:has(.ed-title-overlay:focus-visible) { outline: 2px solid var(--ai); outline-offset: 2px; }
+.app[data-layout="mobile"] .ed-titlebox.is-pick { min-height: 44px; }
+@media (pointer: coarse) { .ed-titlebox.is-pick { min-height: 44px; } }
+.ed-sub {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.6;
+}
+.ed-sub .mono { font-size: 12px; }
+.ed-sub-sep { opacity: .7; }
+.ed-sub-count { padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink); font-weight: 700; }
+.ed-head-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+.ed-sec { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ed-view > .ed-sec + .ed-sec { padding-top: 18px; border-top: 1px solid var(--line); }
+.ed-sec-title {
+  display: flex; align-items: baseline; gap: 8px; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 700; letter-spacing: .02em;
+}
+.ed-sec-count { font-size: var(--fs-xs); font-weight: 500; }
+.ed-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ed-group > .ed-sec-title { font-size: var(--fs-xs); }
+.ed-basics { gap: 16px; }
+
+.ed-hint {
+  display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: var(--r-md);
+  background: var(--surface-2); color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.65;
+  word-break: auto-phrase; text-wrap: pretty;
+}
+.ed-hint .ed-ic { margin-top: 1px; color: var(--ai); }
+.ed-hint-quiet { padding: 0 2px; background: transparent; }
+/* Separators lead each part; the list is pulled left by one separator so the one opening a line is clipped. */
+.ed-hint-kbd { min-width: 0; overflow: hidden; }
+.ed-hint-list { display: flex; flex-wrap: wrap; margin-left: -1.1em; }
+.ed-hint-part { white-space: nowrap; }
+.ed-hint-sep { display: inline-block; width: 1.1em; text-align: center; }
+.ed-hint-touch { display: none; }
+@media (hover: none), (pointer: coarse) {
+  .ed-hint-kbd { display: none; }
+  .ed-hint-touch { display: inline; }
+}
+
+.ed-note {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 12px 14px 12px 12px;
+  border-radius: var(--r-md); background: var(--ed-tape-soft); color: var(--ink);
+}
+.ed-note > .ed-ic { align-self: start; margin-top: 2px; color: var(--ed-tape-text); }
+.ed-note-body { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
+.ed-note-text { font-size: var(--fs-sm); line-height: 1.6; word-break: auto-phrase; }
+.ed-note .ed-btn-secondary { background: var(--surface); }
+
+.ed-empty {
+  display: flex; align-items: center; gap: 8px; padding: 14px; border: 1.5px dashed var(--line); border-radius: var(--r-md);
+  color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.6; word-break: auto-phrase;
+}
+.ed-loading { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: var(--fs-sm); }
+.ed-spinner {
+  display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 50%;
+  border: 2px solid var(--line); border-top-color: var(--ai); animation: ed-spin .8s linear infinite;
+}
+@keyframes ed-spin { to { transform: rotate(360deg); } }
+.ed-emptybox {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 20px 18px 18px;
+  border: 1.5px dashed var(--line); border-radius: var(--r-lg);
+}
+.ed-emptybox-tape {
+  display: block; width: 58px; height: 16px; margin: -4px 0 4px; background: var(--tape); transform: rotate(-3deg);
+  clip-path: polygon(0 10%, 4px 0, 100% 6%, calc(100% - 3px) 50%, 100% 92%, 0 100%, 3px 55%);
+}
+.ed-emptybox-title { font-size: var(--fs-md); font-weight: 700; }
+.ed-emptybox-text { color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.65; }
+.ed-emptybox .ed-btn { margin-top: 6px; }
+
+/* ------------------------------------------------------------------ buttons */
+.ed-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--ed-h); padding: 0 14px;
+  border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--ink);
+  font-size: var(--fs-sm); font-weight: 700; line-height: 1.2; white-space: nowrap;
+  user-select: none; -webkit-user-select: none;
+  transition: background-color .15s, border-color .15s, color .15s, transform .12s;
+}
+.ed-btn:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.98); }
+.ed-btn:disabled, .ed-btn[aria-disabled="true"] { opacity: .45; cursor: default; } /* aria-disabled: off, keeps the focus */
+.ed-btn[aria-busy="true"] { cursor: progress; }
+.ed-btn-primary { background: var(--ai); color: var(--ai-ink); }
+.ed-btn-secondary { border-color: var(--line); background: var(--surface-2); }
+.ed-btn-quiet { color: var(--ai); }
+.ed-btn-danger-text { color: var(--danger); }
+.ed-btn-sm { min-height: 32px; padding: 0 11px; font-size: var(--fs-xs); }
+.app[data-layout="mobile"] .ed-btn-sm { min-height: 44px; }
+@media (pointer: coarse) { .ed-btn-sm { min-height: 44px; } }
+.ed-btn-sm .ed-ic svg { width: 16px; height: 16px; }
+.ed-ibtn {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; padding: 0;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2);
+  transition: background-color .15s, color .15s;
+}
+.ed-ibtn:disabled { opacity: .3; cursor: default; }
+.ed-ibtn-danger:not(:disabled) { color: var(--ink-2); }
+.app[data-layout="mobile"] .ed-ibtn { width: 44px; height: 44px; }
+@media (pointer: coarse) { .ed-ibtn { width: 44px; height: 44px; } }
+.ed-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+@media (hover: hover) {
+  .ed-back:hover { background: var(--ed-ai-soft); }
+  .ed-cam:hover { border-color: var(--ed-ai-ring); background: var(--ed-ai-soft); }
+  .ed-btn-primary:hover:not(:disabled):not([aria-disabled="true"]) { filter: brightness(1.08); }
+  .ed-btn-secondary:hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--ed-ai-ring); background: var(--ed-ai-soft); }
+  .ed-btn-quiet:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--ed-ai-soft); }
+  .ed-btn-danger-text:hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--danger); background: var(--ed-danger-soft); }
+  .ed-ibtn:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+  .ed-ibtn-danger:hover:not(:disabled) { background: var(--ed-danger-soft); color: var(--danger); }
+  .ed-titlebox.is-pick:hover { background: var(--surface-2); }
+}
+
+/* ------------------------------------------------------------------ fields */
+.ed-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ed-label { color: var(--ink-2); font-size: var(--fs-xs); font-weight: 700; line-height: 1.4; }
+.ed-inputbox { position: relative; display: flex; align-items: center; min-width: 0; }
+.ed-input, .ed-select {
+  display: block; width: 100%; min-width: 0; height: var(--ed-h); margin: 0; border: 1px solid var(--line);
+  border-radius: var(--r-md); background: var(--surface); color: var(--ink); font-size: var(--ed-fs); line-height: 1.3;
+  transition: border-color .15s, box-shadow .15s;
+}
+.ed-input { padding: 0 11px; }
+.ed-input.is-num { padding-right: 32px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; letter-spacing: 0; }
+.ed-input::placeholder { color: var(--ink-2); opacity: 1; } /* full --ink-2 (4.5:1); Firefox would dim it */
+.ed-unit { position: absolute; right: 10px; color: var(--ink-2); font-size: 11.5px; pointer-events: none; }
+.ed-select { padding: 0 30px 0 11px; text-overflow: ellipsis; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.ed-select-wrap { position: relative; display: block; min-width: 0; }
+.ed-select-wrap::after {
+  content: ""; position: absolute; right: 13px; top: 50%; width: 7px; height: 7px; pointer-events: none;
+  border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: translateY(-70%) rotate(45deg);
+}
+@media (hover: hover) {
+  .ed-input:hover:not(:disabled):not(:focus), .ed-select:hover:not(:disabled):not(:focus) { border-color: var(--ed-ai-ring); }
+}
+.ed .ed-input:focus, .ed .ed-select:focus {
+  outline: none; border-color: var(--ai); box-shadow: 0 0 0 3px var(--ed-ai-ring);
+}
+.ed .ed-input:focus-visible, .ed .ed-select:focus-visible { outline: none; }
+.ed-input[aria-invalid="true"] { border-color: var(--danger); }
+.ed .ed-input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px var(--ed-danger-soft); }
+.ed-input:disabled { background: var(--surface-2); color: var(--ink-2); opacity: 1; cursor: not-allowed; }
+.ed-msg { color: var(--danger); font-size: var(--fs-xs); font-weight: 700; line-height: 1.5; word-break: auto-phrase; }
+.ed-msg.is-note { color: var(--ink-2); font-weight: 500; }
+.ed-grid2, .ed-grid3 { display: grid; gap: 8px; align-items: start; }
+.ed-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ed-grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ed-readout { color: var(--ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.ed-place { margin-top: 4px; } /* 置き場所: a field of its own, set off from the readout above it */
+.ed-warn {
+  display: flex; align-items: flex-start; gap: 6px; color: var(--danger); font-size: var(--fs-xs); font-weight: 700;
+  line-height: 1.5; word-break: auto-phrase;
+}
+.ed-warn .ed-ic { flex: none; margin-top: 1px; }
+
+/* stepper  [−] n [+]: an outline instead of a border gives the buttons the full control height (44 px on touch)
+   and keeps hover fills under the edge line. */
+.ed-stepper {
+  display: inline-flex; align-items: stretch; height: var(--ed-h); border-radius: var(--r-md);
+  outline: 1px solid var(--line); outline-offset: -1px; background: var(--surface); overflow: hidden;
+}
+.ed-step {
+  display: grid; place-items: center; width: 32px; padding: 0; border: 0; background: transparent; color: var(--ink);
+  transition: background-color .15s, color .15s;
+}
+.ed-step:disabled, .ed-step[aria-disabled="true"] { color: var(--line); cursor: default; }
+.app .ed-step:focus-visible { outline-offset: -3px; border-radius: var(--r-md); }
+.ed-step-val {
+  display: grid; place-items: center; min-width: 24px; font-family: var(--font-mono); font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums; border-inline: 1px solid var(--line);
+}
+.app[data-layout="mobile"] .ed-step { width: 44px; }
+@media (pointer: coarse) { .ed-step { width: 44px; } }
+@media (hover: hover) { .ed-step:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--ed-ai-soft); color: var(--ai); } }
+
+/* rotation: −90° [angle °] +90°, the facing under it, then 壁に沿わせる */
+.ed-rot { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.ed-rot-btn { padding: 0 12px 0 10px; font-family: var(--font-mono); font-weight: 500; }
+.ed-rot > .ed-inputbox { justify-self: center; width: 100%; max-width: 132px; }
+.ed-rot > .ed-inputbox .ed-input { font-size: max(var(--ed-fs), var(--fs-md)); }
+.ed-rot-val { display: block; min-width: 0; color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.4; text-align: center; }
+.ed-align-row { margin-top: 4px; }
+
+/* colour swatches: a circle inside a full-size hit area */
+.ed-swatches { display: flex; flex-wrap: wrap; gap: 2px; margin: -3px -3px 0; }
+.ed-swatch {
+  --size: 36px;
+  position: relative; display: grid; place-items: center; width: var(--size); height: var(--size); padding: 0;
+  border: 0; border-radius: 999px; background: transparent; color: var(--ink-2); cursor: pointer;
+}
+.ed-swatch::before {
+  content: ""; position: absolute; inset: 5px; border-radius: 999px; background: var(--sw, transparent);
+  box-shadow: inset 0 0 0 1px var(--ed-hairline); transition: box-shadow .15s, transform .12s;
+}
+.ed-swatch[aria-pressed="true"]::before, .ed-swatch-custom.is-on::before {
+  box-shadow: inset 0 0 0 1px var(--ed-hairline), 0 0 0 2px var(--surface), 0 0 0 4px var(--ai);
+}
+.ed-swatch:active::before { transform: scale(0.94); }
+.ed-swatch-custom::before { border: 1.5px dashed var(--ink-2); box-shadow: none; background: var(--surface); }
+.ed-swatch-custom.is-on::before { border: 0; background: var(--sw); }
+.ed-swatch-custom .ed-ic { position: relative; }
+.ed-swatch-custom.is-on .ed-ic { display: none; }
+.ed-color-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.app .ed-swatch-custom:focus-within { outline: 2px solid var(--ai); outline-offset: 0; }
+.app .ed-swatch:focus-visible { outline-offset: 0; }
+.app[data-layout="mobile"] .ed-swatch { --size: 44px; }
+@media (pointer: coarse) { .ed-swatch { --size: 44px; } }
+@media (hover: hover) { .ed-swatch:hover::before { transform: scale(1.06); } }
+
+/* ------------------------------------------------------------------ 家具を追加 (room view) */
+.ed-lead { margin-top: -4px; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.65; word-break: auto-phrase; text-wrap: pretty; }
+.ed-cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ed-catbtn {
+  --ed-mini-bg: var(--surface);
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; min-height: 100px;
+  padding: 10px 4px 9px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink);
+  line-height: 1.3; text-align: center;
+  transition: background-color .15s, border-color .15s, transform .12s;
+}
+.ed-catbtn:active { transform: scale(0.97); }
+.ed-catbtn-mini { display: grid; place-items: end center; height: 46px; margin-bottom: 6px; }
+.ed-catbtn-mini .ed-mini { --mini: 46px; }
+.ed-catbtn-label { max-width: 100%; font-size: var(--fs-sm); font-weight: 700; overflow-wrap: anywhere; }
+.ed-catbtn-n { color: var(--ink-2); font-size: 11px; }
+/* 家じゅうの収納 (design 2026-11-06 §2.2): the places under a small heading, two to a line */
+.ed-cats-head { margin: 6px 0 -4px; font-size: var(--fs-xs); }   /* with .ed-sec-title: ink-2, bold, like a group title */
+.ed-cats-places { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ed-addmore { display: flex; flex-wrap: wrap; gap: 8px; }
+.ed-addmore .ed-btn { flex: 1 1 auto; padding: 0 12px; }
+.ed-count {
+  min-width: 22px; padding: 2px 6px; border-radius: 999px; background: var(--ai); color: var(--ai-ink);
+  font-size: 11px; font-weight: 700; line-height: 1.2; text-align: center;
+}
+.ed-count.is-zero { background: var(--surface); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
+@media (hover: hover) {
+  .ed-catbtn:hover { --ed-mini-bg: var(--ed-ai-soft); border-color: var(--ed-ai-ring); background: var(--ed-ai-soft); }
+}
+
+/* ------------------------------------------------------------------ 家具をえらぶ (the catalog, in ui.openPanel) */
+.ed-catalog { color: var(--ink); line-height: 1.5; }
+.ed-cat-tools { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ed-cat-search { position: relative; display: flex; align-items: center; min-width: 0; max-width: 520px; }
+.ed-cat-search-ic { position: absolute; left: 13px; color: var(--ink-2); pointer-events: none; }
+.ed-cat-input {
+  display: block; width: 100%; min-width: 0; height: var(--ed-h); margin: 0; padding: 0 44px 0 40px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--ink);
+  font-size: var(--ed-fs); line-height: 1.3; -webkit-appearance: none; appearance: none;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+}
+.ed-cat-input::placeholder { color: var(--ink-2); opacity: 1; } /* the field's only visible hint: full --ink-2 */
+.ed-cat-input::-webkit-search-cancel-button, .ed-cat-input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.ed-catalog .ed-cat-input:focus { outline: none; border-color: var(--ai); background: var(--surface); box-shadow: 0 0 0 3px var(--ed-ai-ring); }
+.ed-catalog .ed-cat-input:focus-visible { outline: none; }
+.ed-cat-clear {
+  position: absolute; right: 0; display: grid; place-items: center; width: var(--ed-h); height: var(--ed-h); padding: 0;
+  border: 0; border-radius: 999px; background: transparent; color: var(--ink-2);
+}
+.app .ed-cat-clear:focus-visible { outline-offset: -4px; }
+/* chips: one line that scrolls sideways on a phone (reaching the screen edges), wrapped lines on a PC */
+.ed-cat-chips { display: flex; gap: 6px; min-width: 0; }
+.app[data-layout="mobile"] .ed-cat-chips {
+  margin: 0 calc(-20px - var(--safe-r)) 0 calc(-20px - var(--safe-l)); padding: 2px calc(20px + var(--safe-r)) 2px calc(20px + var(--safe-l));
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-padding-inline: calc(20px + var(--safe-l));
+}
+.app[data-layout="mobile"] .ed-cat-chips::-webkit-scrollbar { display: none; }
+.app[data-layout="desktop"] .ed-cat-chips { flex-wrap: wrap; }
+/* before the first place chip (design 2026-11-06 §2.3): on a PC the places start a second line */
+.ed-cat-chips-break { display: none; }
+.app[data-layout="desktop"] .ed-cat-chips-break { display: block; flex: 0 0 100%; height: 0; }
+.ed-cat-chip {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; height: 36px; padding: 0 13px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink);
+  font-size: var(--fs-sm); font-weight: 700; line-height: 1; white-space: nowrap;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+.ed-cat-chip .ed-ic { color: var(--ai); }
+.ed-cat-chip-n { color: var(--ink-2); font-size: 11.5px; font-weight: 500; }
+.ed-cat-chip[aria-pressed="true"] { border-color: var(--ai); background: var(--ai); color: var(--ai-ink); }
+.ed-cat-chip[aria-pressed="true"] :is(.ed-ic, .ed-cat-chip-n) { color: inherit; }
+.ed-cat-chip:disabled { opacity: .45; cursor: default; }
+.app[data-layout="mobile"] .ed-cat-chip { height: 44px; }
+@media (pointer: coarse) { .ed-cat-chip { height: 44px; } }
+
+.ed-cat-body { display: flex; flex-direction: column; min-width: 0; }
+.ed-cat-groups { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
+.ed-cat-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ed-cat-group-title {
+  display: flex; align-items: baseline; gap: 8px; color: var(--ink); font-family: var(--font-display); font-size: var(--fs-md); font-weight: 700;
+}
+.ed-cat-group-title .ed-sec-count { color: var(--ink-2); font-family: var(--font-mono); }
+.ed-cat-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none;
+}
+.app[data-layout="desktop"] .ed-cat-grid { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 14px; }
+.ed-cat-item { position: relative; display: flex; min-width: 0; }
+.ed-preset {
+  display: flex; flex: 1; flex-direction: column; gap: 0; min-width: 0; padding: 5px; margin: 0;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink);
+  font: inherit; text-align: left; cursor: pointer;
+  transition: background-color .15s, border-color .15s, box-shadow .15s, transform .12s, opacity .15s;
+}
+.ed-preset:active:not([aria-disabled="true"]):not(:disabled) { transform: scale(0.98); }
+.ed-preset[aria-disabled="true"]:not([aria-busy="true"]) { opacity: .5; cursor: progress; }
+.ed-preset[aria-busy="true"] { border-color: var(--ai); box-shadow: 0 0 0 1px var(--ai); cursor: progress; }
+/* この上に置く / この中に置く (furniture view): small buttons, a mini front view over the name */
+.ed-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ed-presets .ed-preset {
+  align-items: center; justify-content: flex-end; gap: 7px; min-height: 82px; padding: 10px 4px 9px;
+  font-size: var(--fs-xs); font-weight: 700; line-height: 1.3; text-align: center;
+}
+.ed-preset-mini { display: grid; place-items: end center; height: 40px; }
+/* a name wraps (two lines at most for the names we have) rather than being cut, in lines of even length */
+.ed-preset-label { max-width: 100%; overflow-wrap: anywhere; text-wrap: balance; }
+.ed-cat-thumb {
+  --ed-mini-bg: var(--surface-2);
+  position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; overflow: hidden;
+  border-radius: calc(var(--r-md) - 4px); background: var(--surface-2);
+}
+.ed-cat-mini { display: grid; place-items: center; transition: opacity .2s; }
+.ed-cat-mini .ed-mini { --mini: 60px; place-items: end center; }
+.ed-cat-img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0;
+  transition: opacity .25s var(--ed-ease); pointer-events: none; user-select: none; -webkit-user-select: none;
+}
+.has-pic .ed-cat-img { opacity: 1; }
+.has-pic .ed-cat-mini { opacity: 0; }
+.ed-cat-busy {
+  position: absolute; inset: 0; display: grid; place-items: center; background: var(--ed-ai-soft);
+}
+.ed-cat-busy .ed-spinner { width: 26px; height: 26px; border-width: 3px; }
+.ed-cat-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 6px 4px; }
+.ed-cat-name {
+  display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  font-size: var(--fs-md); font-weight: 700; line-height: 1.4; overflow-wrap: anywhere;
+}
+.ed-cat-note {
+  display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.5; word-break: auto-phrase;
+}
+.ed-cat-dims {
+  margin-top: auto; padding-top: 4px; overflow: hidden; color: var(--ink-2); font-size: 11.5px; line-height: 1.4;
+  white-space: nowrap; text-overflow: ellipsis;
+}
+/* マイ家具: the delete button lies over the picture's corner (a separate button, not part of the card) */
+.ed-cat-del {
+  position: absolute; top: 9px; right: 9px; z-index: 1; display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2);
+  box-shadow: var(--shadow-sm); transition: background-color .15s, border-color .15s, color .15s;
+}
+.ed-cat-del:disabled { opacity: .45; cursor: default; }
+.app[data-layout="mobile"] .ed-cat-del { top: 6px; right: 6px; width: 44px; height: 44px; }
+@media (pointer: coarse) { .ed-cat-del { top: 6px; right: 6px; width: 44px; height: 44px; } }
+.ed-cat-empty { max-width: 560px; }
+.ed-cat-empty .ed-emptybox-text { color: var(--ink); font-size: var(--fs-md); }
+@media (hover: hover) {
+  .ed-preset:hover:not([aria-disabled="true"]):not(:disabled) { border-color: var(--ed-ai-ring); background: var(--ed-ai-soft); }
+  .ed-cat-chip:hover:not(:disabled):not([aria-pressed="true"]) { border-color: var(--ed-ai-ring); background: var(--ed-ai-soft); }
+  .ed-cat-clear:hover { background: var(--surface-2); color: var(--ink); }
+  .ed-cat-del:hover:not(:disabled) { border-color: var(--danger); background: var(--ed-danger-soft); color: var(--danger); }
+}
+
+/* ------------------------------------------------------------------ mini front view */
+.ed-mini, .ed-front {
+  --front: var(--surface-2); --recess: var(--line); --paper: var(--surface); --edge-c: var(--line); --knob: var(--ink-2);
+  --weave: transparent; --pane: var(--surface); --pane-line: var(--line); --pane-mix: 10%;
+  --leaf-mirror-a: var(--surface); --leaf-mirror-b: var(--line); --leaf-line: var(--line);
+}
+/* a glass door stays light against the dark theme's dark surface */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.ed-mini, .ed-front) { --pane-mix: 34%; } }
+:root[data-theme="dark"] :is(.ed-mini, .ed-front) { --pane-mix: 34%; }
+@supports (color: color-mix(in srgb, currentColor 50%, transparent)) {
+  .ed-mini, .ed-front {
+    --front: color-mix(in oklab, var(--f-color, var(--wood)) 86%, var(--surface));
+    --recess: color-mix(in oklab, var(--f-color, var(--wood)) 50%, var(--ed-shade));
+    --paper: color-mix(in oklab, var(--f-color, var(--wood)) 18%, var(--surface));
+    --edge-c: color-mix(in oklab, var(--f-color, var(--wood)) 62%, var(--ed-shade));
+    --knob: color-mix(in oklab, var(--f-color, var(--wood)) 38%, var(--ed-shade));
+    --weave: color-mix(in oklab, var(--edge-c) 42%, transparent);
+    --pane: color-mix(in oklab, var(--ai) var(--pane-mix), var(--surface)); /* a glass door: light, a little cool */
+    --pane-line: color-mix(in oklab, var(--edge-c) 24%, var(--pane));       /* the shelves seen through it */
+    --leaf-mirror-a: color-mix(in oklab, var(--surface) 88%, var(--ai));   /* a mirror leaf: a cool, light gradient */
+    --leaf-mirror-b: color-mix(in oklab, var(--line) 82%, var(--ai));
+    --leaf-line: color-mix(in oklab, var(--edge-c) 38%, transparent);      /* where a shelf is behind a door */
+  }
+  /* the dark theme's edges are about as dark as its pane: there the shelves take the theme's darkest tone */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) :is(.ed-mini, .ed-front) { --pane-line: color-mix(in oklab, var(--ed-shade) 50%, var(--pane)); }
+  }
+  :root[data-theme="dark"] :is(.ed-mini, .ed-front) { --pane-line: color-mix(in oklab, var(--ed-shade) 50%, var(--pane)); }
+}
+.ed-mini { --mini: 40px; display: grid; place-items: end center; width: var(--mini); height: var(--mini); }
+.ed-mini-frame {
+  position: relative; display: block; aspect-ratio: var(--fw) / var(--fh);
+  width: min(var(--mini), calc(var(--mini) * var(--fw) / var(--fh)));
+  background: var(--f-color, var(--wood)); border-radius: 2px; box-shadow: inset 0 0 0 1px var(--edge-c);
+}
+.ed-mini-cell { position: absolute; display: block; border-radius: 1px; background: var(--front); box-shadow: inset 0 0 0 .5px var(--edge-c); }
+.ed-mini-cell[data-kind="shelf"] { background: var(--recess); }
+.ed-mini-cell[data-kind="slide"] { background: var(--paper); }
+.ed-mini-cell[data-kind="void"] { background: var(--ed-mini-bg, var(--surface)); box-shadow: none; } /* empty: the ground shows */
+.ed-mini-cell[data-kind="hang"] { background: linear-gradient(var(--front), var(--front)) 50% 8% / 80% 1px no-repeat, var(--recess); }
+.ed-mini-cell[data-kind="lid"] { background: linear-gradient(var(--edge-c), var(--edge-c)) 0 14% / 100% 1px no-repeat, var(--front); }
+.ed-mini[data-look="basket"] :is(.ed-mini-frame, .ed-mini-cell:not([data-kind="lid"])) {
+  background-image: repeating-linear-gradient(90deg, transparent 0 3px, var(--weave) 3px 4px),
+    repeating-linear-gradient(0deg, transparent 0 3px, var(--weave) 3px 4px);
+}
+/* an open box's front wall (a file box's lower, cut on a slant); glass doors over faint shelf lines (ui's .elev) */
+.ed-mini-cell[data-face="panel"] { background: linear-gradient(var(--edge-c), var(--edge-c)) 0 1px / 100% 1px no-repeat, var(--front); }
+.ed-mini[data-look="file"] .ed-mini-cell[data-face="panel"] {
+  background: linear-gradient(162deg, var(--recess) 0 42%, var(--edge-c) 42% calc(42% + 1px), var(--front) calc(42% + 1px));
+}
+.ed-mini[data-look="glass"] .ed-mini-cell[data-kind="door"] { --edge-c: var(--pane-line); background: var(--pane); }
+/* drawn around the cells (frontShapes): parts, the top board, mattresses, open space, casters, glass panes */
+.ed-mini-shape { position: absolute; display: block; }
+.ed-mini-frame.is-parts { background: none; box-shadow: none; } /* drawn as its parts (desk, bed, wagon), not one box */
+.ed-mini-part { border-radius: 1px; background: var(--f-color, var(--wood)); box-shadow: inset 0 0 0 .5px var(--edge-c); }
+.ed-mini-top { min-height: 1.5px; background: var(--edge-c); }
+.ed-mini-mattress { border-radius: 1px 1px 2px 2px; background: var(--paper); box-shadow: inset 0 -.5px 0 var(--edge-c); }
+.ed-mini-open { background: var(--ed-mini-bg, var(--surface-2)); }
+.ed-mini-caster { border-radius: 50%; background: var(--knob); }
+.ed-mini-glass { border-radius: 1px; background: var(--pane-line); }
+/* door leaves, closed 「なし」, スライド棚, the wagon looks (design 2026-11-06 §6.3; ui's .mini) */
+.ed-mini-leaf { border-radius: 1px; background: var(--front); box-shadow: inset 0 0 0 .5px var(--edge-c); }
+.ed-mini-leaf[data-face="glass"] { background: var(--pane-line); box-shadow: none; }
+.ed-mini-leaf[data-face="mirror"] { background: var(--leaf-mirror-b); }
+.ed-mini-cell[data-leaf] { background: transparent; box-shadow: none; }
+.ed-mini-cell[data-face="glass"] { --edge-c: var(--pane-line); background: var(--pane); box-shadow: inset 0 0 0 .5px var(--edge-c); }
+.ed-mini[data-voids="closed"] .ed-mini-cell[data-kind="void"] { background: var(--front); box-shadow: inset 0 0 0 .5px var(--edge-c); }
+.ed-mini-cell[data-kind="tray"] { background: linear-gradient(var(--front), var(--front)) 50% 100% / 100% 16% no-repeat, var(--recess); }
+.ed-mini[data-look="bins"] .ed-mini-cell[data-kind="drawer"] {
+  background: linear-gradient(var(--front), var(--front)) 50% 100% / calc(100% - 2px) 88% no-repeat, var(--recess);
+}
+.ed-mini[data-look="laundry"] .ed-mini-part { background: none; box-shadow: none; }
+.ed-mini[data-look="laundry"] .ed-mini-cell[data-kind="drawer"] { background-image: repeating-linear-gradient(90deg, transparent 0 3px, var(--weave) 3px 4px); }
+.ed-mini[data-look="side"] .ed-mini-cell[data-kind="shelf"] { background: var(--front); }
+.ed-mini-bar { background: var(--edge-c); }
+.ed-mini-handle { background: var(--knob); }
+/* 収納のしかたがちがう家具 (design 2026-11-12 §4.1; ui's .mini): a フラップ扉's panel, a closed ふた, tatami, 折れ戸, the
+   スライド式本棚's units, rails and back shelf. New selectors only. */
+.ed-mini, .ed-front { --tatami: #c9c58f; --heri: #56613f; --set-back: var(--line); }
+@supports (color: color-mix(in srgb, currentColor 50%, transparent)) {
+  .ed-mini, .ed-front {
+    --tatami: color-mix(in oklab, #bdb873 76%, var(--surface));
+    --heri: color-mix(in oklab, #4c5a37 82%, var(--ed-shade));
+    --set-back: color-mix(in oklab, var(--recess) 60%, var(--ed-shade));
+  }
+}
+.ed-mini-flap {
+  border-radius: 1px; box-shadow: inset 0 0 0 .5px var(--edge-c);
+  background: linear-gradient(var(--knob), var(--knob)) 50% 16% / 34% 1px no-repeat, var(--front);
+}
+.ed-mini-cell[data-face="closed"] { background: var(--front); }
+.ed-mini-tatami { background: linear-gradient(var(--heri), var(--heri)) 0 0 / 100% 1px no-repeat, var(--tatami); }
+.ed-mini-fold {
+  border-radius: 1px; box-shadow: inset 0 0 0 .5px var(--edge-c);
+  background: linear-gradient(var(--edge-c), var(--edge-c)) 50% 0 / .5px 100% no-repeat, var(--front);
+}
+.ed-mini-cell[data-face="fold"] { background: transparent; box-shadow: none; }
+.ed-mini-unitbox { background: var(--front); box-shadow: 0 0 0 .5px var(--edge-c); }
+.ed-mini-rail { background: var(--knob); }
+.ed-mini-cell[data-face="back"] { background: var(--set-back); }
+
+/* ------------------------------------------------------------------ furniture list */
+.ed-flist { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ed-frow {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 16px; align-items: center; gap: 10px;
+  width: 100%; min-height: 58px; padding: 6px 8px 6px 6px; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface); color: var(--ink); text-align: left;
+  transition: background-color .15s, border-color .15s, transform .12s;
+}
+.ed-frow:active { transform: scale(0.99); }
+.ed-frow[aria-current="true"] { border-color: var(--tape); box-shadow: 0 0 0 2px var(--tape); }
+.ed-frow-mini {
+  --ed-mini-bg: var(--surface-2);
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-sm); background: var(--surface-2);
+}
+.ed-frow-mini .ed-mini { --mini: 34px; place-items: center; }
+.ed-frow-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ed-frow-name { font-size: var(--fs-md); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.ed-frow-dims { overflow: hidden; color: var(--ink-2); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+.ed-frow-count { padding: 3px 9px; border-radius: 999px; background: var(--surface-2); font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; }
+.ed-frow-count.is-zero { color: var(--ink-2); font-weight: 500; }
+.ed-frow-chev { color: var(--ink-2); }
+@media (hover: hover) { .ed-frow:hover { border-color: var(--ed-ai-ring); background: var(--ed-ai-soft); } }
+
+/* この中の箱 (furniture view): rows like the room's list; the place reads as words, the size as numbers */
+.ed-blist { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ed-brow-place { font-family: var(--font-body); }
+
+/* ------------------------------------------------------------------ 部屋の形 (room view) */
+.ed-shape-card { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.ed-shape-pic {
+  display: grid; place-items: center; flex: none; width: 104px; height: 78px; padding: 6px;
+  border-radius: var(--r-md); background: var(--surface-2);
+}
+.ed-shape-pic .ed-mplan { width: 100%; height: 100%; min-height: 0; }
+.ed-shape-info { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.ed-shape-line { color: var(--ink); font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.ed-roomsize { color: var(--ink); font-size: var(--fs-sm); line-height: 1.5; }
+/* the small figures: the floor's outline, the pieces on it */
+.ed-mplan { display: block; overflow: visible; }
+.ed-mplan-floor { fill: var(--surface); stroke: var(--ink); stroke-width: 1.5px; stroke-linejoin: round; }
+.ed-mplan-piece { fill: var(--wood); fill-opacity: .55; }
+
+/* ------------------------------------------------------------------ 部屋の形 (shape view) */
+.ed-shapeview > .ed-shape-tpls { padding-top: 18px; border-top: 1px solid var(--line); }
+.ed-shape-help { color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.65; word-break: auto-phrase; text-wrap: pretty; }
+/* the figure: handles 30 px with a mouse, 44 px on touch (walls too) */
+.ed-plan { --plan-hit: 30px; --plan-wall-hit: 0px; display: flex; flex-direction: column; gap: 6px; min-width: 0; border-radius: var(--r-md); }
+.app[data-layout="mobile"] .ed-plan { --plan-hit: 44px; --plan-wall-hit: 44px; }
+@media (pointer: coarse) { .ed-plan { --plan-hit: 44px; --plan-wall-hit: 44px; } }
+.ed-plan:focus { outline: none; }
+.app .ed-plan:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; }
+.ed-plan-stage {
+  position: relative; min-height: 180px; overflow: hidden; border-radius: var(--r-md); background: var(--surface-2);
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.ed-plan.is-drawing .ed-plan-stage { cursor: crosshair; }
+.ed-plan-svg { position: absolute; left: 0; top: 0; display: block; overflow: visible; }
+.ed-plan-grid line { stroke: var(--line); stroke-width: 1; }
+.ed-plan-ghost { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 5 4; stroke-linejoin: round; }
+.ed-plan-floor { fill: var(--surface); }
+.ed-plan-pieces polygon { fill: var(--wood); fill-opacity: .32; stroke: var(--wood); stroke-width: 1; stroke-linejoin: round; }
+.ed-plan-walls { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.ed-plan-picked { stroke: var(--ai); stroke-width: 6; stroke-linecap: round; }
+.ed-plan-hits line { stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
+/* ドア・窓 (design 2026-11-12): a gap in the wall's line, a jamb at each end; a door's leaf and its arc, a window's pane */
+.ed-plan-openings { pointer-events: none; }
+.ed-plan-gap { stroke: var(--surface); stroke-width: 7; }
+.ed-plan-jamb { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.ed-plan-leaf { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.ed-plan-arc { fill: none; stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; }
+.ed-plan-pane { stroke: var(--ai); stroke-width: 2.5; }
+.ed-plan-sash { stroke: var(--ai); stroke-width: 1.5; stroke-linecap: round; }
+.ed-plan-pocket { stroke: var(--surface); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.ed-plan-opening.is-picked :is(.ed-plan-jamb, .ed-plan-leaf, .ed-plan-arc) { stroke: var(--ai); }
+.ed-plan-opening.is-picked :is(.ed-plan-leaf, .ed-plan-pane) { stroke-width: 3.5; }
+.ed-plan-path { fill: none; stroke: var(--ai); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+polygon.ed-plan-path { fill: var(--ed-ai-soft); }
+.ed-plan-next { stroke: var(--ai); stroke-width: 2; stroke-dasharray: 6 4; stroke-linecap: round; }
+.ed-plan-hover, .ed-plan-point { fill: var(--ai); }
+.ed-plan-first { fill: var(--surface); stroke: var(--ai); stroke-width: 3; }
+.ed-plan-first.is-closing { fill: var(--tape); }
+.ed-plan-handles { position: absolute; inset: 0; pointer-events: none; }
+.ed-plan-handles > button { pointer-events: auto; }
+.ed-plan-corner {
+  position: absolute; width: var(--plan-hit); height: var(--plan-hit); margin: 0; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; transform: translate(-50%, -50%); cursor: grab; touch-action: none;
+}
+.ed-plan-corner::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  background: var(--surface); box-shadow: 0 0 0 2.5px var(--ink); transition: transform .12s, background-color .15s, box-shadow .15s;
+}
+.ed-plan-corner[aria-pressed="true"]::before { background: var(--ai); box-shadow: 0 0 0 2.5px var(--ai), 0 0 0 7px var(--ed-ai-ring); }
+.ed-plan-corner:active { cursor: grabbing; }
+.app .ed-plan-corner:focus-visible { outline-offset: -3px; }
+.ed-plan-wall {
+  position: absolute; display: grid; place-items: center; min-width: var(--plan-wall-hit); min-height: var(--plan-wall-hit);
+  margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; transform: translate(-50%, -50%); cursor: pointer;
+}
+.ed-plan-len {
+  display: block; padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink);
+  font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; line-height: 1.35; white-space: nowrap;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+.ed-plan-wall[aria-pressed="true"] .ed-plan-len { border-color: var(--ai); background: var(--ai); color: var(--ai-ink); }
+.app .ed-plan-wall:focus-visible { outline-offset: 0; }
+.ed-plan-tip {
+  position: absolute; z-index: 2; padding: 2px 7px; border-radius: 999px; background: var(--ink); color: var(--surface);
+  font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; line-height: 1.35; white-space: nowrap; pointer-events: none;
+}
+.ed-plan-front { color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.4; letter-spacing: .12em; text-align: center; }
+@media (hover: hover) {
+  .ed-plan-corner:hover::before { transform: scale(1.18); }
+  .ed-plan-wall:hover .ed-plan-len { border-color: var(--ed-ai-ring); }
+  .ed-plan-wall[aria-pressed="true"]:hover .ed-plan-len { border-color: var(--ai); }
+}
+/* the panel of the picked wall or corner */
+.ed-shape-panel {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border: 1px solid var(--line);
+  border-radius: var(--r-md); background: var(--surface);
+}
+.ed-shape-panel > .ed-sec-title { color: var(--ink); font-size: var(--fs-md); }
+.ed-shape-panel .ed-inputbox { width: 100%; max-width: 168px; }
+/* ドア・窓 in the wall's panel (design 2026-11-12): the wall's list, the picked one's fields under it, the kinds to add */
+.ed-open { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ed-open-title, .ed-open-name { color: var(--ink); font-size: var(--fs-sm); font-weight: 700; line-height: 1.4; }
+.ed-open-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ed-open-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; width: 100%; min-height: 44px;
+  padding: 6px 10px 6px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink);
+  text-align: left; transition: background-color .15s, border-color .15s;
+}
+.ed-open-rowname { grid-column: 1; font-size: var(--fs-sm); font-weight: 700; line-height: 1.4; word-break: auto-phrase; }
+.ed-open-rowsub { grid-column: 1; color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.ed-open-chev { grid-column: 2; grid-row: 1 / span 2; color: var(--ink-2); transition: transform .15s; }
+.ed-open-row[aria-expanded="true"] { border-color: var(--ai); box-shadow: inset 0 0 0 1px var(--ai); }
+.ed-open-row[aria-expanded="true"] .ed-open-chev { color: var(--ai); transform: rotate(180deg); }
+.ed-open-edit { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-radius: var(--r-md); background: var(--ed-ai-soft); }
+.ed-open-edit .ed-seg { align-self: flex-start; }
+.ed-open-edit .ed-seg-btn { min-width: 76px; }
+.ed-open-addlabel { margin-top: 2px; }
+.ed-open-add { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-shape-openings { color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.5; }
+@media (hover: hover) { .ed-open-row:hover { border-color: var(--ed-ai-ring); } .ed-open-row[aria-expanded="true"]:hover { border-color: var(--ai); } }
+@media (prefers-reduced-motion: reduce) { .ed-open-chev { transition: none; } }
+/* ひな形から作る: four small buttons, a figure over the name */
+.ed-shape-tplgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ed-shape-tpl {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 7px; min-width: 0; min-height: 82px;
+  padding: 10px 4px 9px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink);
+  font-size: var(--fs-xs); font-weight: 700; line-height: 1.3; text-align: center;
+  transition: background-color .15s, border-color .15s, transform .12s;
+}
+.ed-shape-tpl:active { transform: scale(0.98); }
+.ed-shape-tplpic { display: grid; place-items: center; width: 100%; height: 40px; }
+.ed-shape-tplpic .ed-mplan { width: 54px; height: 40px; }
+.ed-shape-tpllabel { max-width: 100%; overflow-wrap: anywhere; text-wrap: balance; }
+@media (hover: hover) { .ed-shape-tpl:hover { border-color: var(--ed-ai-ring); background: var(--ed-ai-soft); } }
+/* drawing: what to do, 角 n つ with ひとつ戻す and やめる, the refusal */
+.ed-shape-drawing { display: flex; flex-direction: column; gap: 10px; }
+.ed-shape-drawrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ed-shape-count { font-size: var(--fs-md); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------------------------ 部品 (a desk's parts, a bed's 宮棚) */
+.ed-parts-fig {
+  --ed-mini-bg: var(--surface-2);
+  display: grid; place-items: center; padding: 12px; border-radius: var(--r-md); background: var(--surface-2);
+}
+.ed-parts-fig .ed-mini { --mini: 92px; }
+.ed-prows { display: flex; flex-direction: column; min-width: 0; }
+/* a line: the part's name, its control on the right, and under them its sizes while it is there */
+.ed-prow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; padding: 9px 0; border-top: 1px solid var(--line); }
+.ed-prow:first-child { padding-top: 2px; border-top: 0; }
+.ed-prow-label { flex: 1 1 auto; min-width: 0; color: var(--ink); font-size: var(--fs-sm); font-weight: 700; line-height: 1.35; }
+.ed-prow-ctl { flex: none; min-width: 0; margin-left: auto; }
+.ed-prow-ctl .ed-select-wrap { width: 132px; }
+.ed-prow-sub {
+  display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; min-width: 0;
+  margin: 2px 0 2px 2px; padding: 2px 0 2px 12px; border-left: 2px solid var(--line);
+}
+.ed-prow-sub > .ed-field:has(.ed-inputbox) { flex: 1 1 112px; }
+.ed-prow-sub .ed-inputbox, .ed-prow .ed-prow-ctl .ed-inputbox { width: 112px; max-width: 100%; }
+/* 天板の高さ, 本体の奥行き: the field sits in the line, its message under the whole line */
+.ed-prow:is([data-part="topH"], [data-part="mainD"]) :is(.ed-prow-ctl, .ed-field) { display: contents; }
+.ed-prow:is([data-part="topH"], [data-part="mainD"]) .ed-inputbox { flex: none; margin-left: auto; }
+.ed-prow:is([data-part="topH"], [data-part="mainD"]) .ed-msg { flex: 1 0 100%; text-align: right; }
+.ed-parts-mirror { align-self: flex-start; }
+
+/* なし / あり, なし / 左 / 右: joined toggle buttons (an outline instead of a border, as on the stepper) */
+.ed-seg {
+  display: inline-flex; align-items: stretch; height: var(--ed-h); border-radius: var(--r-md);
+  outline: 1px solid var(--line); outline-offset: -1px; background: var(--surface); overflow: hidden;
+}
+.ed-seg-btn {
+  min-width: 50px; padding: 0 12px; border: 0; background: transparent; color: var(--ink-2);
+  font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; transition: background-color .15s, color .15s;
+}
+.ed-seg-btn + .ed-seg-btn { box-shadow: inset 1px 0 0 var(--line); }
+.ed-seg-btn[aria-pressed="true"] { background: var(--ai); color: var(--ai-ink); box-shadow: none; }
+.ed-seg-btn[aria-pressed="true"] + .ed-seg-btn { box-shadow: none; }
+.app .ed-seg-btn:focus-visible { outline-offset: -4px; border-radius: var(--r-md); }
+.app .ed-seg-btn[aria-pressed="true"]:focus-visible { outline-color: var(--ai-ink); }
+@media (hover: hover) { .ed-seg-btn:hover:not([aria-pressed="true"]) { background: var(--ed-ai-soft); color: var(--ai); } }
+
+/* 段と仕切り of a desk with several parts: which part is edited */
+.ed-partsw { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-partsw-btn {
+  min-height: 32px; padding: 0 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink);
+  font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; transition: background-color .15s, border-color .15s, color .15s;
+}
+.ed-partsw-btn[aria-pressed="true"] { border-color: var(--ai); background: var(--ai); color: var(--ai-ink); }
+.app[data-layout="mobile"] .ed-partsw-btn { min-height: 44px; }
+@media (pointer: coarse) { .ed-partsw-btn { min-height: 44px; } }
+@media (hover: hover) {
+  .ed-partsw-btn:hover:not([aria-pressed="true"]) { border-color: var(--ed-ai-ring); background: var(--ed-ai-soft); }
+}
+
+/* ------------------------------------------------------------------ 段と仕切り: the live front view */
+/* --front-max-h sizes the sticky preview; things scrolled into view below it (focus, reveal) stop under it. */
+.ed-layout { --front-max-h: 120px; gap: 10px; }
+.app[data-layout="desktop"] .ed-layout { --front-max-h: clamp(120px, 20vh, 180px); }
+.ed-layout :is(.ed-rows, .ed-actions) :is(li, input, select, button) { scroll-margin-top: calc(var(--front-max-h) + 64px); }
+.ed-front-stick {
+  position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 6px;
+  margin: 0 calc(-1 * var(--ed-pad)); padding: 10px var(--ed-pad) 12px;
+  background: var(--surface); box-shadow: 0 1px 0 var(--line);
+}
+.ed-front { display: flex; justify-content: center; }
+.ed-front-fig { width: min(100%, calc(var(--front-max-h) * var(--fw) / var(--fh) + 50px)); }
+.ed-front-row { display: flex; gap: 5px; }
+.ed-front-nums { position: relative; flex: none; width: 18px; }
+.ed-front:not(.has-rows) .ed-front-nums { visibility: hidden; }
+.ed-front-num {
+  position: absolute; left: 0; right: 0; transform: translateY(-50%); padding: 2px 0; border-radius: 3px;
+  color: var(--ink-2); font-family: var(--font-mono); font-size: 10.5px; line-height: 1; text-align: center;
+  transition: top .22s var(--ed-ease), background-color .15s, color .15s;
+}
+.ed-front-num.is-hover { background: var(--tape); color: var(--tape-ink); }
+.ed-front-frame {
+  position: relative; flex: 1; min-width: 0; aspect-ratio: var(--fw) / var(--fh);
+  background: var(--f-color, var(--wood)); border-radius: 3px; box-shadow: inset 0 0 0 1px var(--edge-c);
+}
+.ed-front-frame::after { /* floor line */
+  content: ""; position: absolute; left: -8px; right: -8px; bottom: -1px; border-bottom: 1.5px solid var(--ink-2); opacity: .3; pointer-events: none;
+}
+/* drawn under the cells (frontShapes): a mattress, open space, casters, a desk's top board, glass panes */
+.ed-front-shapes { position: absolute; inset: 0; pointer-events: none; }
+.ed-front-shape { position: absolute; display: block; }
+.ed-front-mattress { background: var(--paper); border-radius: 3px 3px 8px 8px; box-shadow: inset 0 -2px 0 var(--edge-c); }
+.ed-front-open { background: var(--surface); }
+.ed-front-caster { border-radius: 50%; background: var(--knob); }
+.ed-front-top { border-radius: 1px; background: var(--edge-c); }
+.ed-front-glass { border-radius: 2px; background: var(--pane-line); }
+.ed-front[data-look="basket"] :is(.ed-front-frame, .ed-front-cell:not([data-kind="lid"])) {
+  background-image: repeating-linear-gradient(90deg, transparent 0 6px, var(--weave) 6px 8px),
+    repeating-linear-gradient(0deg, transparent 0 5px, var(--weave) 5px 6px);
+}
+.ed-front-dim { position: relative; display: flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 10.5px; line-height: 1; }
+.ed-front-dim::before, .ed-front-dim::after { content: ""; position: absolute; opacity: .45; pointer-events: none; }
+.ed-front-dim span { position: relative; z-index: 1; padding: 0 5px; background: var(--surface); }
+.ed-front-dim-w { height: 16px; margin: 5px 27px 0 23px; }
+.ed-front-dim-w::before { left: 0; right: 0; top: 50%; border-top: 1px solid currentColor; }
+.ed-front-dim-w::after { left: 0; right: 0; top: calc(50% - 4px); height: 9px; border-left: 1px solid currentColor; border-right: 1px solid currentColor; }
+.ed-front-dim-h { flex: none; width: 22px; }
+.ed-front-dim-h::before { top: 0; bottom: 0; left: 50%; border-left: 1px solid currentColor; }
+.ed-front-dim-h::after { top: 0; bottom: 0; left: calc(50% - 4px); width: 9px; border-top: 1px solid currentColor; border-bottom: 1px solid currentColor; }
+.ed-front-dim-h span { padding: 5px 0; writing-mode: vertical-rl; }
+
+.ed-front-cell {
+  position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; overflow: hidden;
+  container-type: size; border-radius: 2px; background: var(--front); box-shadow: inset 0 0 0 1px var(--edge-c);
+  cursor: pointer;
+  transition: left .22s var(--ed-ease), top .22s var(--ed-ease), width .22s var(--ed-ease), height .22s var(--ed-ease),
+    background-color .15s, box-shadow .15s;
+}
+.ed-front-cell[data-kind="shelf"] { background: var(--recess); }
+.ed-front-cell[data-kind="slide"] { background: var(--paper); }
+.ed-front-cell[data-kind="void"] { background: var(--surface); box-shadow: none; outline: 1px dashed var(--edge-c); outline-offset: -1px; }
+/* hanging space: open like a shelf, with the clothes rail just under its top; a box with a lid: the lid's edge */
+.ed-front-cell[data-kind="hang"] {
+  background: linear-gradient(var(--front), var(--front)) 50% 7% / calc(100% - 12px) 3px no-repeat, var(--recess);
+}
+.ed-front-cell[data-kind="lid"] { background: linear-gradient(var(--edge-c), var(--edge-c)) 0 12% / 100% 2px no-repeat, var(--front); }
+/* an open box's front wall (a file box's lower, cut on a slant); glass doors over faint shelf lines (ui's .elev) */
+.ed-front-cell[data-face="panel"] { background: linear-gradient(var(--edge-c), var(--edge-c)) 0 3px / 100% 2px no-repeat, var(--front); }
+.ed-front[data-look="file"] .ed-front-cell[data-face="panel"] {
+  background: linear-gradient(162deg, var(--recess) 0 42%, var(--edge-c) 42% calc(42% + 2px), var(--front) calc(42% + 2px));
+}
+.ed-front[data-look="glass"] .ed-front-cell[data-kind="door"] { --edge-c: var(--pane-line); background: var(--pane); }
+/* pulls: a drawer's bar sits centred above its label; doors and sliding doors keep theirs on the opening side */
+.ed-front-pull { display: none; flex: none; pointer-events: none; }
+.ed-front-cell[data-kind="drawer"] > .ed-front-pull { display: block; width: min(28%, 24px); height: 3px; border-radius: 2px; background: var(--knob); }
+.ed-front-cell[data-kind="door"] > .ed-front-pull,
+.ed-front-cell[data-kind="slide"] > .ed-front-pull { display: block; position: absolute; top: 50%; transform: translateY(-50%); }
+.ed-front-cell[data-kind="door"] > .ed-front-pull { width: 3px; height: min(22%, 18px); border-radius: 2px; background: var(--knob); }
+.ed-front-cell[data-kind="slide"] > .ed-front-pull { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--knob); }
+.ed-front-cell[data-side="end"] > .ed-front-pull { right: max(3px, 7%); }
+.ed-front-cell[data-side="start"] > .ed-front-pull { left: max(3px, 7%); }
+.ed-front-cell[data-side] > .ed-front-label { max-width: calc(100% - 2 * max(11px, 7% + 8px)); }
+/* one door over its cells (frontShapes, design 2026-11-06 §6.3; ui's .elev-leaf): drawn under its see-through cells,
+   with the one knob at its handle height (--ky) */
+.ed-front-leaf { border-radius: 2px; background: var(--front); box-shadow: inset 0 0 0 1px var(--edge-c); }
+.ed-front-leaf[data-face="glass"] { background: var(--pane-line); box-shadow: none; }
+.ed-front-leaf[data-face="mirror"] {
+  background: linear-gradient(160deg, var(--leaf-mirror-a), var(--leaf-mirror-b)) 3px 3px / calc(100% - 6px) calc(100% - 6px) no-repeat, var(--front);
+}
+.ed-front-leaf[data-face="mirror"][data-full] { background: linear-gradient(160deg, var(--leaf-mirror-a), var(--leaf-mirror-b)); }
+.ed-front-leaf::after {
+  content: ""; position: absolute; z-index: 1; top: calc(var(--ky, .5) * 100%); width: 3px; height: min(22%, 18px);
+  transform: translateY(-50%); border-radius: 2px; background: var(--knob);
+}
+.ed-front-leaf[data-face="glass"]::after { width: 5px; height: 5px; border-radius: 50%; }
+.ed-front-leaf[data-side="end"]::after { right: max(3px, 7%); }
+.ed-front-leaf[data-side="start"]::after { left: max(3px, 7%); }
+.ed-front-leaf:not([data-side])::after { content: none; }               /* a fixed mirror: no knob */
+.ed-front-cell[data-leaf] { background: transparent; box-shadow: none; }
+.ed-front-cell:is([data-leaf="mid"], [data-leaf="bottom"]) { box-shadow: inset 0 1px 0 var(--leaf-line); }
+.ed-front-cell[data-face="glass"] { --edge-c: var(--pane-line); background: var(--pane); box-shadow: inset 0 0 0 1px var(--edge-c); }
+.ed-front-cell[data-leaf] > .ed-front-pull { display: none; }           /* (0,3,0), after the door pull rule */
+/* a closed 「なし」 is a front panel (the dashed outline stays: it is the cell being edited); a mirror cabinet's own
+   「なし」 shows its fixed mirror under the dashed cell */
+.ed-front[data-voids="closed"] .ed-front-cell[data-kind="void"] { background: var(--front); }
+.ed-front[data-voids="mirror"] .ed-front-cell[data-kind="void"] { background: transparent; }
+/* スライド棚: open like a shelf, its board's front lip a band along the bottom with a finger pull */
+.ed-front-cell[data-kind="tray"] {
+  background: linear-gradient(var(--front), var(--front)) 50% 100% / calc(100% - 4px) 12% no-repeat, var(--recess);
+}
+.ed-front-cell[data-kind="tray"] > .ed-front-pull {
+  display: block; position: absolute; bottom: 4%; width: min(26%, 20px); height: 3px; border-radius: 2px; background: var(--knob);
+}
+/* おもちゃ収納's bins, ランドリーワゴン's baskets in its bars, すき間ワゴン's closed panel (ui's .elev rules) */
+.ed-front[data-look="bins"] .ed-front-cell[data-kind="drawer"] {
+  background: linear-gradient(var(--edge-c), var(--edge-c)) 50% 10% / calc(100% - 6px) 2px no-repeat,
+    linear-gradient(var(--front), var(--front)) 50% 100% / calc(100% - 6px) 90% no-repeat, var(--recess);
+}
+.ed-front[data-look="bins"] .ed-front-cell[data-kind="drawer"] > .ed-front-pull { position: absolute; top: calc(10% + 4px); }
+.ed-front[data-look="laundry"] .ed-front-frame { background: none; box-shadow: none; }
+.ed-front[data-look="laundry"] .ed-front-cell[data-kind="drawer"] {
+  background: linear-gradient(var(--edge-c), var(--edge-c)) 0 0 / 100% 3px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 6px, var(--weave) 6px 8px),
+    repeating-linear-gradient(0deg, transparent 0 5px, var(--weave) 5px 6px), var(--front);
+}
+.ed-front[data-look="laundry"] .ed-front-cell[data-kind="drawer"] > .ed-front-pull { position: absolute; top: 7px; }
+.ed-front[data-look="side"] .ed-front-cell[data-kind="shelf"] {
+  background: linear-gradient(var(--recess), var(--recess)) 0 0 / 14% 100% no-repeat, var(--front);
+}
+.ed-front-bar { z-index: 1; background: var(--edge-c); border-radius: 1px; }
+.ed-front-handle { z-index: 1; background: var(--knob); border-radius: 3px; }
+/* 収納のしかたがちがう家具 (frontShapes' withVariants, design 2026-11-12 §4.1; ui's .elev rules). New selectors only.
+   フラップ扉: one panel per run under its see-through cells (data-leaf, as a door leaf's), a hinge at each bottom
+   corner, the bar handle near its top edge; a dashed line where a shelf is behind it */
+.ed-front-flap {
+  border-radius: 2px; box-shadow: inset 0 0 0 1px var(--edge-c);
+  background: linear-gradient(var(--knob), var(--knob)) 5px 100% / 8px 2px no-repeat,
+    linear-gradient(var(--knob), var(--knob)) calc(100% - 5px) 100% / 8px 2px no-repeat, var(--front);
+}
+.ed-front-flap::after {
+  content: ""; position: absolute; z-index: 1; left: 50%; top: clamp(3px, 9%, 8px); width: min(28%, 24px); height: 3px;
+  transform: translateX(-50%); border-radius: 2px; background: var(--knob);
+}
+.ed-front-cell[data-face="flap"]:is([data-leaf="mid"], [data-leaf="bottom"]) {
+  background: repeating-linear-gradient(90deg, var(--leaf-line) 0 5px, transparent 5px 9px) 0 0 / 100% 1px no-repeat; box-shadow: none;
+}
+/* a ふた of a 床板下のふた bed with no compartment under the deck: a plain front board */
+.ed-front-cell[data-face="closed"] { background: var(--front); }
+/* 畳: rush with its weave under the cloth edge */
+.ed-front-tatami {
+  border-radius: 2px 2px 0 0; box-shadow: inset 0 -1px 0 var(--edge-c);
+  background: linear-gradient(var(--heri), var(--heri)) 0 0 / 100% 2px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 4px, color-mix(in oklab, var(--heri) 20%, transparent) 4px 5px), var(--tatami);
+}
+/* 折れ戸: a pair's two panels, the fold down its middle and a small knob by it; the cells behind as dashed lines */
+.ed-front-fold {
+  border-radius: 2px; box-shadow: inset 0 0 0 1px var(--edge-c);
+  background: linear-gradient(var(--edge-c), var(--edge-c)) 50% 0 / 1px 100% no-repeat, var(--front);
+}
+.ed-front-fold::after {
+  content: ""; position: absolute; z-index: 1; top: calc(var(--ky, .5) * 100%); width: 5px; height: 5px;
+  transform: translateY(-50%); border-radius: 50%; background: var(--knob);
+}
+.ed-front-fold[data-side="end"]::after { left: calc(50% + 4px); }
+.ed-front-fold[data-side="start"]::after { right: calc(50% + 4px); }
+.ed-front-cell[data-face="fold"] { background: transparent; box-shadow: none; outline: 1px dashed var(--leaf-line); outline-offset: -2px; }
+/* a label the flap's handle or the fold's knob runs across is painted over it, except in a cell a delete would
+   remove (its veil tints the label again), as the すき間ワゴン's handle above */
+.ed-front-cell:is([data-face="flap"], [data-face="fold"]) > .ed-front-label { position: relative; z-index: 1; }
+.ed-front-cell:is([data-face="flap"], [data-face="fold"]).is-danger > .ed-front-label { z-index: auto; }
+/* スライド式本棚: the front units' outlines, the back shelf's cells set back, the rails above and below */
+.ed-front-unitbox { border-radius: 2px; background: var(--front); box-shadow: 0 0 0 2px var(--edge-c); }
+.ed-front-rail { z-index: 1; min-height: 2px; background: var(--knob); }
+.ed-front-cell[data-face="back"] { background: var(--set-back); }
+/* ガラスの引き戸: the pane in the panel's wooden frame */
+.ed-front-cell[data-kind="slide"][data-face="glass"] { box-shadow: inset 0 0 0 1px var(--knob), inset 0 0 0 3px var(--front), inset 0 0 0 4px var(--edge-c); }
+/* the shapes come before the cells: a label the handle runs across (a low wagon's), at the handle's z-index, is
+   painted over it (review fix 11-06; a leaf's knob never meets a label here, door labels are narrowed) */
+.ed-front[data-look="side"] .ed-front-cell > .ed-front-label { position: relative; z-index: 1; }
+/* …but not in a cell a delete would remove: its red veil (::after) tints the label again, and the handle is painted as
+   before, under the cell while it is ringed (.is-hover), else over the veil (review fix 11-06) */
+.ed-front[data-look="side"] .ed-front-cell.is-danger > .ed-front-label { z-index: auto; }
+.ed-front-label {
+  max-width: calc(100% - 10px); padding: 1px 5px; background: var(--tape); color: var(--tape-ink);
+  font-size: 10.5px; font-weight: 700; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transform: rotate(-1deg);
+  clip-path: polygon(0 8%, 3px 0, 100% 0, calc(100% - 2px) 30%, 100% 62%, calc(100% - 3px) 100%, 2px 100%, 0 70%, 2px 38%);
+}
+.ed-front-label:empty { display: none; }
+/* Short drawers show only the label; drawers too short for a label show only the pull. */
+@container (max-height: 36px) { .ed-front-cell.has-label[data-kind="drawer"] > .ed-front-pull { display: none; } }
+@container (max-height: 21px) {
+  .ed-front-label { display: none; }
+  .ed-front-cell.has-label[data-kind="drawer"] > .ed-front-pull { display: block; }
+}
+@container (max-width: 30px) { .ed-front-label { display: none; } }
+.ed-front-cell.is-hover { z-index: 1; box-shadow: inset 0 0 0 1px var(--edge-c), 0 0 0 2px var(--tape); }
+.ed-front-cell.is-danger::after {
+  content: ""; position: absolute; inset: 0; border: 2px solid var(--danger); border-radius: 2px; background: var(--ed-danger-veil); pointer-events: none;
+}
+.ed-front-cell.is-new { animation: ed-cell-new 1s var(--ed-ease); }
+@keyframes ed-cell-new {
+  0%, 35% { box-shadow: inset 0 0 0 1px var(--edge-c), inset 0 0 0 999px var(--ed-tape-soft); }
+}
+@media (hover: hover) { .ed-front-cell:hover { filter: brightness(1.08); } }
+
+.ed-layout-msg { text-align: center; }
+
+/* ------------------------------------------------------------------ 段と仕切り: rows */
+.ed-rows { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ed-card {
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  transition: border-color .15s, box-shadow .15s;
+}
+.ed-card:focus-within { border-color: var(--ed-ai-ring); }
+.ed-card.is-flash { animation: ed-card-flash .9s var(--ed-ease); }
+@keyframes ed-card-flash { 0%, 40% { border-color: var(--tape); box-shadow: 0 0 0 3px var(--tape); } }
+.ed-card-in { display: flex; flex-direction: column; gap: 9px; padding: 8px 8px 8px 12px; }
+.ed-card-head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.ed-tape {
+  display: inline-block; padding: 2px 9px 3px; background: var(--tape); color: var(--tape-ink);
+  font-size: var(--fs-xs); font-weight: 700; line-height: 1.35; white-space: nowrap;
+  transform: rotate(var(--tilt, -1deg));
+  clip-path: polygon(0 8%, 3px 0, 100% 0, calc(100% - 2px) 26%, 100% 52%, calc(100% - 3px) 78%, 100% 100%, 2px 100%, 0 74%, 3px 48%, 0 22%);
+}
+.ed-card.is-void .ed-tape { background: var(--surface-2); color: var(--ink-2); }
+.ed-chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px;
+  background: var(--surface-2); color: var(--ink); font-size: 11px; font-weight: 700; line-height: 1; white-space: nowrap;
+}
+.ed-card-tools { display: flex; align-items: center; gap: 0; margin-left: auto; }
+.ed-card-grid {
+  display: grid; grid-template-columns: minmax(0, 1.15fr) auto minmax(0, 1fr); align-items: end; gap: 8px; padding-right: 4px;
+}
+.app[data-layout="mobile"] .ed-card-grid { grid-template-columns: minmax(0, 1fr) auto; }
+.ed-disclosure {
+  display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 30px; margin: -2px 0 0 -6px;
+  padding: 0 8px 0 4px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ai);
+  font-size: var(--fs-xs); font-weight: 700;
+}
+.app[data-layout="mobile"] .ed-disclosure { min-height: 44px; }
+@media (pointer: coarse) { .ed-disclosure { min-height: 44px; } }
+.ed-disclosure-ic { transition: transform .18s var(--ed-ease); }
+.ed-disclosure[aria-expanded="true"] .ed-disclosure-ic { transform: rotate(90deg); }
+@media (hover: hover) { .ed-disclosure:hover { background: var(--ed-ai-soft); } }
+
+.ed-cellsbox {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: -2px 4px 2px 0; padding: 10px 10px 8px;
+  border-radius: var(--r-sm); background: var(--surface-2);
+}
+.ed-cells { display: flex; flex-direction: column; gap: 10px; align-self: stretch; }
+.ed-cellrow { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ed-cellrow + .ed-cellrow { padding-top: 10px; border-top: 1px dashed var(--line); }
+.ed-cellrow-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.ed-cell-pos { font-size: var(--fs-xs); font-weight: 700; color: var(--ink); }
+.ed-cellrow-head .ed-ibtn { margin-left: auto; }
+.ed-cellrow-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .8fr); align-items: start; gap: 8px; }
+.ed-cellrow-grid > :last-child { grid-column: 1 / -1; }
+.ed-cellrow-grid > :first-child:has(+ [hidden]) { grid-column: 1 / -1; } /* no width field for a single cell */
+.ed-cellsbox .ed-input, .ed-cellsbox .ed-select { background: var(--surface); }
+.ed-cellsbox .ed-chip { background: var(--surface); }
+
+/* ------------------------------------------------------------------ motion */
+@media (prefers-reduced-motion: reduce) {
+  :is(.ed, .ed-catalog) *, :is(.ed, .ed-catalog) *::before, :is(.ed, .ed-catalog) *::after {
+    animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
+  }
+}
+
+/* サイズ (design 2026-11-15 §1): one row per size, its label, then [−] field [+]; the buttons step while held */
+.ed-size-rows { display: grid; gap: 8px; }
+.ed-size-row {
+  display: grid; grid-template-columns: 4.5em minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: center;
+}
+.ed-size-row > .ed-msg { grid-column: 2; }
+.ed-size-ctl { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; align-items: center; min-width: 0; }
+.ed-size-step {
+  width: var(--ed-h); height: var(--ed-h); border-radius: var(--r-md); outline: 1px solid var(--line); outline-offset: -1px;
+  background: var(--surface); touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.app[data-layout="mobile"] .ed-size-step { width: 52px; }
+@media (pointer: coarse) { .ed-size-step { width: 52px; } }
+.ed-size-step:active { background: var(--ed-ai-soft); color: var(--ai); }

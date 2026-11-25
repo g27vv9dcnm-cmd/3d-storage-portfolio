@@ -1,0 +1,18 @@
+{
+  "name": "storage3d",
+  "version": "1.0.0",
+  "private": true,
+  "description": "しまいどころ: 3D home-storage finder (claude.ai Artifact page)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/unit/",
+    "e2e": "node test/e2e/smoke.mjs",
+    "e2e:controller": "node test/e2e/controller.mjs",
+    "e2e:scenarios": "node test/e2e/scenarios.mjs",
+    "serve": "node test/server.mjs --port 5173"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "three": "^0.160.0"
+  }
+}

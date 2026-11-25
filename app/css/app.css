@@ -1,0 +1,1093 @@
+/* しまいどころ — UI styles (SPEC §8, §10). Colours come only from the tokens in index.html.
+   Phone: floating top bar + bottom sheet. Desktop (#app[data-layout="desktop"]): right-hand panel. */
+
+/* ------------------------------------------------------------------ derived tokens */
+:root {
+  --ui-shade: var(--ink);        /* the darkest tone of the theme: recesses, handles, shadows */
+  --tape-text: var(--tape-ink);  /* tape-coloured initials on tape-tinted wells */
+  --toast-accent: var(--tape);   /* success tick on the inverse-coloured toast */
+  --edge: 12px;                  /* distance of the floating chrome from the screen edge */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --ease-out: cubic-bezier(0.22, 0.9, 0.24, 1);
+  --sheet-radius: 20px;
+  /* Fallbacks for engines without color-mix(); refined below. */
+  --ai-soft: var(--surface-2);
+  --ai-ring: var(--line);
+  --ai-strong: var(--ai);
+  --tape-soft: var(--surface-2);
+  --wood-soft: var(--surface-2);
+  --wood-ink: var(--ink-2);
+  --danger-soft: var(--surface-2);
+  --glass: var(--surface);
+  --shadow-sm: 0 1px 3px var(--scrim);
+  --viewer-bg: var(--scrim);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --ui-shade: var(--bg); --tape-text: var(--tape); --toast-accent: currentColor; }
+}
+:root[data-theme="dark"] { --ui-shade: var(--bg); --tape-text: var(--tape); --toast-accent: currentColor; }
+
+@supports (color: color-mix(in srgb, currentColor 50%, transparent)) {
+  :root {
+    --ai-soft: color-mix(in srgb, var(--ai) 11%, var(--surface));
+    --ai-ring: color-mix(in srgb, var(--ai) 26%, transparent);
+    --ai-strong: color-mix(in srgb, var(--ai) 84%, var(--ui-shade));
+    --tape-soft: color-mix(in srgb, var(--tape) 30%, var(--surface));
+    --wood-soft: color-mix(in srgb, var(--wood) 24%, var(--surface));
+    --wood-ink: color-mix(in srgb, var(--wood) 60%, var(--ink));
+    --danger-soft: color-mix(in srgb, var(--danger) 11%, var(--surface));
+    --glass: color-mix(in srgb, var(--surface) 90%, transparent);
+    --shadow-sm: 0 1px 2px color-mix(in srgb, var(--ui-shade) 14%, transparent),
+      0 4px 14px color-mix(in srgb, var(--ui-shade) 10%, transparent);
+    --viewer-bg: color-mix(in srgb, var(--ui-shade) 90%, transparent);
+  }
+}
+
+/* ------------------------------------------------------------------ base */
+html { box-sizing: border-box; overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+.app, .app *, .app *::before, .app *::after { box-sizing: border-box; }
+/* clip, not just hide: a hidden overflow is still a scroll container, and scrollIntoView or focus would scroll the
+   whole shell up under the lowered sheet. Strict line breaks: no line starts with ー or a small kana. */
+.app { position: fixed; inset: 0; overflow: hidden; overflow: clip; line-height: 1.5; line-break: strict; }
+/* Japanese prose wraps between phrases where supported (Chromium), never mid-word. */
+.app :where(p, .hint, .empty-text, .empty-title, .dialog-text, .dialog-title, .notice, .toast-text, .field-note,
+  .item-nophoto-text, .stage-note-text, .loc-text, .form-msg, .field-msg) { word-break: auto-phrase; text-wrap: pretty; }
+.stage { position: absolute; inset: 0; }
+:where(.app) :where(button, input, select, textarea) { font: inherit; color: inherit; letter-spacing: inherit; }
+:where(.app) :where(button) { cursor: pointer; }
+:where(.app) :where(button:disabled) { cursor: default; }
+.app :focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; }
+.visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.nobr { white-space: nowrap; } /* a word that must not break across lines: 2025/3/3から, 物27 */
+.ic { display: inline-grid; place-items: center; flex: none; line-height: 0; }
+
+/* ------------------------------------------------------------------ buttons, chips */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--r-md);
+  background: transparent; font-size: var(--fs-md); font-weight: 700; line-height: 1.2;
+  white-space: nowrap; user-select: none; -webkit-user-select: none;
+  transition: background-color .15s, border-color .15s, color .15s, transform .12s;
+}
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn:disabled { opacity: .5; }
+.btn-primary { background: var(--ai); color: var(--ai-ink); }
+.btn-secondary { background: var(--surface-2); color: var(--ink); border-color: var(--line); }
+.btn-quiet { color: var(--ai); }
+.btn-danger { background: var(--danger); color: var(--surface); }
+.btn-danger-text { color: var(--danger); }
+.btn-block { width: 100%; }
+.btn-sm { min-height: 38px; padding: 0 12px; font-size: var(--fs-sm); }
+@media (hover: hover) {
+  .btn-primary:hover:not(:disabled) { background: var(--ai-strong); }
+  .btn-secondary:hover:not(:disabled) { background: var(--ai-soft); border-color: var(--ai-ring); }
+  .btn-quiet:hover:not(:disabled) { background: var(--ai-soft); }
+  .btn-danger:hover:not(:disabled) { filter: brightness(1.06); }
+}
+.app[data-layout="mobile"] .btn-sm { min-height: 44px; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; flex: none;
+  border: 0; border-radius: 999px; background: transparent; color: var(--ink-2);
+}
+@media (hover: hover) { .icon-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); } }
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2);
+  font-size: 11px; font-weight: 700; line-height: 1; white-space: nowrap;
+}
+.chip-sample { height: 18px; padding: 0 6px; font-size: 10.5px; font-weight: 500; }
+.chip-kind { background: var(--surface-2); color: var(--ink); }
+/* 使用中 / 貸し出し中: on the accent's soft colour / on tape */
+.chip-mark { border-color: transparent; }
+.chip-mark[data-status="inUse"] { border-color: var(--ai-ring); background: var(--ai-soft); color: var(--ai); }
+.chip-mark[data-status="lent"] { background: var(--tape); color: var(--tape-ink); }
+.chip-sm { height: 18px; padding: 0 6px; font-size: 10.5px; }
+
+.spinner {
+  display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 50%;
+  border: 2px solid var(--line); border-top-color: var(--ai); animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 50% { opacity: .5; } }
+
+/* ------------------------------------------------------------------ top bar */
+.topbar {
+  position: absolute; z-index: 20; top: 0; left: 0; right: 0; pointer-events: none;
+  padding: calc(var(--safe-t) + 8px) calc(var(--safe-r) + var(--edge)) 0 calc(var(--safe-l) + var(--edge));
+}
+.topbar-inner { display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.topbar-inner > * { pointer-events: auto; }
+.brand { display: none; }
+.search {
+  position: relative; flex: 1 1 auto; min-width: 0; height: 48px; display: flex; align-items: center;
+  background: var(--glass); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  transition: border-color .15s, box-shadow .15s;
+}
+.search:focus-within { border-color: var(--ai); box-shadow: 0 0 0 3px var(--ai-ring), var(--shadow-sm); }
+.search-ic { position: absolute; left: 14px; color: var(--ink-2); pointer-events: none; }
+.search-input {
+  flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0 44px 0 44px; border: 0; border-radius: inherit;
+  background: transparent; color: var(--ink); font-size: 16px; outline: none;
+  -webkit-appearance: none; appearance: none;
+}
+.search-input:placeholder-shown { padding-right: 14px; text-overflow: ellipsis; }
+.search-input::placeholder { color: var(--ink-2); opacity: 1; }
+.app .search-input:focus-visible { outline: none; } /* the pill's focus ring stands in */
+.search-input::-webkit-search-cancel-button, .search-input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
+.search-clear {
+  position: absolute; right: 2px; top: 1px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 999px;
+  display: grid; place-items: center; background: transparent; color: var(--ink-2);
+}
+@media (hover: hover) { .search-clear:hover { color: var(--ink); background: var(--surface-2); } }
+.mode-switch {
+  display: flex; flex: none; gap: 2px; height: 48px; padding: 1px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--glass); box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.mode-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 52px; height: 44px;
+  padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-2);
+  font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; transition: background-color .15s, color .15s;
+}
+.mode-btn .ic { display: none; }
+.mode-btn[aria-pressed="true"] { background: var(--ai); color: var(--ai-ink); }
+@media (hover: hover) { .mode-btn[aria-pressed="false"]:hover { color: var(--ink); background: var(--surface-2); } }
+
+/* ------------------------------------------------------------------ panel: bottom sheet on phones */
+.panel {
+  position: absolute; z-index: 10; left: 0; right: 0; bottom: 0; height: 90%;
+  display: flex; flex-direction: column;
+  background: var(--surface); color: var(--ink);
+  border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+  box-shadow: 0 -1px 0 var(--line), var(--shadow);
+  transform: translate3d(0, calc(100% - 26vh), 0);
+  will-change: transform;
+}
+.panel::after { /* keeps the sheet solid when it is pulled past the top snap */
+  content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 80px; background: var(--surface);
+}
+.panel.is-snapping { transition: transform 380ms var(--ease-out); }
+.app[data-layout="mobile"] [data-sheet-grab] { touch-action: none; user-select: none; -webkit-user-select: none; }
+.sheet-handle {
+  position: relative; flex: none; display: grid; place-items: center; width: 100%; height: 26px; padding: 0; margin: 0;
+  border: 0; border-radius: var(--sheet-radius) var(--sheet-radius) 0 0; background: transparent; cursor: grab;
+}
+.sheet-handle::before { content: ""; position: absolute; left: 0; right: 0; top: -18px; bottom: 0; } /* a 44 px target */
+.panel.is-dragging .sheet-handle { cursor: grabbing; }
+.sheet-grip { width: 38px; height: 5px; border-radius: 3px; background: var(--line); transition: background-color .15s; }
+.sheet-handle:focus-visible { outline-offset: -4px; }
+@media (hover: hover) { .sheet-handle:hover .sheet-grip { background: var(--ink-2); } }
+
+.notices { flex: none; display: grid; gap: 6px; padding: 0 16px 10px; }
+.notice {
+  display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; border-radius: var(--r-md);
+  background: var(--surface-2); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 500; line-height: 1.45;
+}
+.notice .ic { color: var(--ai); }
+.notice[data-kind="error"] { background: var(--danger-soft); color: var(--danger); }
+.notice[data-kind="error"] .ic { color: var(--danger); }
+.notice[data-kind="warn"] { background: var(--tape-soft); color: var(--ink); }
+.notice[data-kind="warn"] .ic { color: var(--tape-text); }
+.notice-text { flex: 1; min-width: 0; }
+.notice-btn {
+  flex: none; min-height: 36px; margin: -4px -4px -4px 0; padding: 0 14px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer;
+}
+.app[data-layout="mobile"] .notice-btn { min-height: 44px; }
+
+.pv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pv-head { flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 0 16px 12px; min-height: 48px; }
+.back-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 0; height: 44px; min-width: 44px;
+  margin: -2px 0 0 -10px; padding: 0 6px 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--ink);
+}
+.back-btn .back-text { font-size: var(--fs-sm); font-weight: 700; }
+.back-btn.has-text { margin-left: -4px; padding-right: 14px; background: var(--ai-soft); color: var(--ai); }
+@media (hover: hover) { .back-btn:hover { background: var(--surface-2); } .back-btn.has-text:hover { background: var(--ai-soft); } }
+.pv-titles {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; min-height: 40px;
+  container-type: inline-size;
+}
+.crumbs ol {
+  display: flex; align-items: center; min-width: 0; list-style: none; overflow: hidden;
+  margin: -13px 0; padding: 13px 0; /* room for the 44 px hit areas below */
+}
+.crumbs li { display: flex; align-items: center; flex: 0 1 auto; min-width: 2.5em; color: var(--ink-2); font-size: var(--fs-xs); }
+.crumbs li:not(:last-child)::after { content: "›"; flex: none; padding: 0 6px; color: var(--ink-2); }
+.crumbs li:first-child:not(:last-child) { flex-shrink: 4; } /* the room gives way before the piece and the place */
+/* Beside a back button and a chip a thing's whole path does not fit: the room, the same for all on show, steps out. */
+@container (max-width: 270px) { .crumbs li:first-child:nth-last-child(3) { display: none; } }
+.crumbs.drop-room li:first-child { display: none; } /* set by ui.js when the room would shrink to a letter */
+.crumb {
+  min-width: 0; max-width: 100%; margin: -13px 0; padding: 13px 0; border: 0; background: none; color: var(--ink-2);
+  font-size: var(--fs-xs); font-weight: 500; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px;
+}
+@media (hover: hover) { .crumb:hover { color: var(--ai); text-decoration-color: currentColor; } }
+.pv-title {
+  margin: 0; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; line-height: 1.32;
+  color: var(--ink); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.pv-title.is-long { font-size: var(--fs-lg); }
+.pv-head[data-screen="item"] .pv-title { -webkit-line-clamp: 4; } /* a thing's whole name (up to 60 characters) */
+.pv-title:focus { outline: none; }
+.room-switch {
+  display: inline-flex; align-items: flex-start; gap: 4px; max-width: 100%; min-height: 40px; margin: -4px 0 -4px -8px;
+  padding: 5px 8px; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; text-align: left;
+}
+.room-switch > span:first-child {
+  min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.room-switch .ic { flex: none; margin-top: calc((1.32em - 18px) / 2); color: var(--ink-2); } /* centred on the first line */
+@media (hover: hover) { .room-switch:hover { background: var(--surface-2); } }
+.pv-aside { flex: none; align-self: center; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; }
+.pv-aside[data-kind="tag"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; }
+
+.pv-body, .editor-root {
+  flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; scrollbar-gutter: stable;
+  padding: 0 16px calc(var(--sheet-hidden, 0px) + var(--safe-b) + 28px);
+}
+.app[data-layout="desktop"] .pv-body, .app[data-layout="desktop"] .editor-root { padding: 0 20px 28px; }
+
+/* ------------------------------------------------------------------ panel: desktop */
+.app[data-layout="desktop"] .panel {
+  top: var(--edge); right: var(--edge); bottom: var(--edge); left: auto; width: var(--panel-w); height: auto;
+  border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--line), var(--shadow); transform: none; will-change: auto;
+}
+.app[data-layout="desktop"] .panel::after { display: none; }
+.app[data-layout="desktop"] .sheet-handle { display: none; }
+.app[data-layout="desktop"] .notices { padding: 16px 20px 0; }
+.app[data-layout="desktop"] .pv-head { padding: 18px 20px 14px; }
+/* Same right edge as the scrolling list below when scrollbars take up room (Windows, Linux). */
+.app[data-layout="desktop"] :is(.notices, .pv-head) { overflow: hidden; scrollbar-gutter: stable; }
+.app[data-layout="desktop"] .topbar { right: calc(var(--panel-w) + var(--edge)); padding-top: var(--edge); }
+.app[data-layout="desktop"] .brand {
+  display: flex; align-items: center; gap: 8px; flex: none; height: 48px; padding: 0 16px 0 10px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--glass); box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; color: var(--ink); white-space: nowrap;
+}
+.brand-mark { display: grid; color: var(--ai); }
+.brand-mark .logo-tape { color: var(--tape); }
+.app[data-layout="desktop"] .search { flex: 0 1 460px; }
+.app[data-layout="desktop"] .mode-switch { margin-left: auto; }
+.app[data-layout="desktop"] .mode-btn { padding: 0 14px 0 12px; }
+.app[data-layout="desktop"] .mode-btn .ic { display: inline-grid; }
+
+/* ------------------------------------------------------------------ screens */
+.screen { display: flex; flex-direction: column; gap: 18px; }
+.hint {
+  display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--surface-2); color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.5;
+}
+.hint .ic { color: var(--ai); }
+.hint-quiet { padding: 0 2px; background: transparent; font-size: var(--fs-xs); }
+.sec { display: flex; flex-direction: column; gap: 10px; }
+.sec-title { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-2); letter-spacing: .02em; }
+.sec-count { font-size: var(--fs-xs); font-weight: 500; }
+.meta-row { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; color: var(--ink-2); font-size: var(--fs-sm); }
+.dims { font-size: 12px; color: var(--ink-2); }
+.meta-count { color: var(--ink); font-weight: 700; font-size: var(--fs-sm); }
+
+.empty {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px;
+  border: 1.5px dashed var(--line); border-radius: var(--r-lg);
+}
+.empty-title { margin: 0; font-size: var(--fs-md); font-weight: 700; line-height: 1.55; }
+.empty-sub { display: block; margin-top: 4px; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 400; line-height: 1.65; }
+.empty-text { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.65; }
+.empty .btn { margin-top: 4px; }
+.empty-ic { color: var(--danger); }
+.empty-logo { display: grid; color: var(--ai); }
+.empty-logo .logo-tape { color: var(--tape); }
+.empty-tape {
+  display: block; width: 58px; height: 16px; margin: -4px 0 4px; background: var(--tape); transform: rotate(-3deg);
+  clip-path: polygon(0 10%, 4px 0, 100% 6%, calc(100% - 3px) 50%, 100% 92%, 0 100%, 3px 55%);
+}
+
+.screen-loading { gap: 14px; }
+.loading-line { display: flex; align-items: center; gap: 10px; margin: 2px 0 0; color: var(--ink-2); font-size: var(--fs-sm); }
+.skeleton { display: grid; gap: 8px; }
+.skeleton span { display: block; height: 64px; border-radius: var(--r-md); background: var(--surface-2); animation: pulse 1.6s ease-in-out infinite; }
+.skeleton span:nth-child(2) { animation-delay: .2s; }
+.skeleton span:nth-child(3) { animation-delay: .4s; }
+
+/* furniture cards */
+.fcards { display: grid; gap: 8px; }
+.fcard {
+  display: grid; grid-template-columns: 48px minmax(0, 1fr) auto 16px; align-items: center; gap: 12px;
+  width: 100%; min-height: 66px; margin: 0; padding: 8px 10px 8px 8px; text-align: left;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink);
+  transition: background-color .15s, border-color .15s, transform .12s;
+}
+.fcard:active { transform: scale(0.99); }
+@media (hover: hover) { .fcard:hover { background: var(--ai-soft); border-color: var(--ai-ring); } }
+.fcard-mini { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--r-sm); background: var(--surface-2); }
+.fcard-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fcard-name { font-size: var(--fs-md); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.fcard-dims { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fcard-count { padding: 3px 9px; border-radius: 999px; background: var(--surface-2); font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; }
+.fcard-chev { color: var(--ink-2); }
+
+/* ------------------------------------------------------------------ elevation grid (front view) */
+.elev, .mini {
+  --front: var(--surface-2); --recess: var(--line); --paper: var(--surface); --edge-c: var(--line); --knob: var(--ink-2);
+  --weave: transparent; --pane: var(--surface); --pane-line: var(--line); --pane-mix: 10%;
+  --leaf-mirror-a: var(--surface); --leaf-mirror-b: var(--line); --leaf-line: var(--line);
+}
+/* a glass door stays light against the dark theme's dark surface */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.elev, .mini) { --pane-mix: 34%; } }
+:root[data-theme="dark"] :is(.elev, .mini) { --pane-mix: 34%; }
+@supports (color: color-mix(in srgb, currentColor 50%, transparent)) {
+  .elev, .mini {
+    --front: color-mix(in oklab, var(--f-color, var(--wood)) 86%, var(--surface));
+    --recess: color-mix(in oklab, var(--f-color, var(--wood)) 50%, var(--ui-shade));
+    --paper: color-mix(in oklab, var(--f-color, var(--wood)) 18%, var(--surface));
+    --edge-c: color-mix(in oklab, var(--f-color, var(--wood)) 62%, var(--ui-shade));
+    --knob: color-mix(in oklab, var(--f-color, var(--wood)) 38%, var(--ui-shade));
+    --weave: color-mix(in oklab, var(--edge-c) 42%, transparent);
+    --pane: color-mix(in oklab, var(--ai) var(--pane-mix), var(--surface)); /* a glass door: light, a little cool */
+    --pane-line: color-mix(in oklab, var(--edge-c) 24%, var(--pane));       /* the shelves seen through it */
+    --leaf-mirror-a: color-mix(in oklab, var(--surface) 88%, var(--ai));   /* a mirror leaf: a cool, light gradient */
+    --leaf-mirror-b: color-mix(in oklab, var(--line) 82%, var(--ai));
+    --leaf-line: color-mix(in oklab, var(--edge-c) 38%, transparent);      /* where a shelf is behind a door */
+  }
+  /* the dark theme's edges are about as dark as its pane: there the shelves take the theme's darkest tone */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) :is(.elev, .mini) { --pane-line: color-mix(in oklab, var(--ui-shade) 50%, var(--pane)); }
+  }
+  :root[data-theme="dark"] :is(.elev, .mini) { --pane-line: color-mix(in oklab, var(--ui-shade) 50%, var(--pane)); }
+}
+.elev { --elev-max-h: clamp(150px, 34vh, 330px); display: flex; justify-content: center; padding-top: 2px; }
+.app[data-layout="desktop"] .elev { --elev-max-h: clamp(200px, 48vh, 440px); }
+.elev-fig { width: min(100%, calc(var(--elev-max-h) * var(--fw) / var(--fh) + 30px)); } /* 30px: the height dimension */
+.elev-row { display: flex; gap: 8px; }
+.elev-frame {
+  position: relative; flex: 1; min-width: 0; aspect-ratio: var(--fw) / var(--fh);
+  background: var(--f-color, var(--wood)); border-radius: 3px; box-shadow: inset 0 0 0 1px var(--edge-c);
+}
+.elev-frame::after { /* floor line */
+  content: ""; position: absolute; left: -10px; right: -10px; bottom: -1px; border-bottom: 1.5px solid var(--ink-2); opacity: .3; pointer-events: none;
+}
+.elev-dim { position: relative; display: flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 11px; line-height: 1; }
+.elev-dim::before, .elev-dim::after { content: ""; position: absolute; opacity: .45; pointer-events: none; }
+.elev-dim span { position: relative; z-index: 1; padding: 0 6px; background: var(--surface); }
+.elev-dim-w { height: 18px; margin: 6px 30px 0 0; }
+.elev-dim-w::before { left: 0; right: 0; top: 50%; border-top: 1px solid currentColor; }
+.elev-dim-w::after { left: 0; right: 0; top: calc(50% - 4px); height: 9px; border-left: 1px solid currentColor; border-right: 1px solid currentColor; }
+.elev-dim-h { flex: none; width: 22px; }
+.elev-dim-h::before { top: 0; bottom: 0; left: 50%; border-left: 1px solid currentColor; }
+.elev-dim-h::after { top: 0; bottom: 0; left: calc(50% - 4px); width: 9px; border-top: 1px solid currentColor; border-bottom: 1px solid currentColor; }
+.elev-dim-h span { writing-mode: vertical-rl; padding: 6px 0; }
+
+.elev-cell {
+  position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  margin: 0; padding: 2px; border: 0; border-radius: 2px; overflow: visible;
+  background: var(--front); box-shadow: inset 0 0 0 1px var(--edge-c); color: var(--tape-ink);
+  transition: box-shadow .15s, filter .15s;
+}
+.elev-cell[data-kind="shelf"] { background: var(--recess); }
+.elev-cell[data-kind="slide"] { background: var(--paper); }
+/* hanging space: open like a shelf, with the clothes rail just under its top */
+.elev-cell[data-kind="hang"] {
+  background: linear-gradient(var(--front), var(--front)) 50% 7% / calc(100% - 12px) 3px no-repeat, var(--recess);
+}
+/* a box with a lid: the lid's front edge is a line near the top */
+.elev-cell[data-kind="lid"] {
+  background: linear-gradient(var(--edge-c), var(--edge-c)) 0 12% / 100% 2px no-repeat, var(--front);
+}
+.elev[data-look="basket"] .elev-frame, .elev[data-look="basket"] .elev-cell:not([data-kind="lid"]) {
+  background-image: repeating-linear-gradient(90deg, transparent 0 6px, var(--weave) 6px 8px),
+    repeating-linear-gradient(0deg, transparent 0 5px, var(--weave) 5px 6px);
+}
+.elev[data-look="basket"] .elev-cell[data-kind="lid"] {
+  background:
+    linear-gradient(var(--edge-c), var(--edge-c)) 0 12% / 100% 2px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 6px, var(--weave) 6px 8px),
+    repeating-linear-gradient(0deg, transparent 0 5px, var(--weave) 5px 6px),
+    var(--front);
+}
+/* an open box's top row: its front wall with the rim along the top, not the open inside; a file box's wall is lower,
+   cut on a slant, with the inside showing above it */
+.elev-cell[data-face="panel"] { background: linear-gradient(var(--edge-c), var(--edge-c)) 0 3px / 100% 2px no-repeat, var(--front); }
+.elev[data-look="file"] .elev-cell[data-face="panel"] {
+  background: linear-gradient(162deg, var(--recess) 0 42%, var(--edge-c) 42% calc(42% + 2px), var(--front) calc(42% + 2px));
+}
+/* glass doors: a light pane per door (.elev-glass under its cells), the shelves behind showing as faint lines */
+.elev[data-look="glass"] .elev-cell[data-kind="door"] { --edge-c: var(--pane-line); background: var(--pane); }
+.elev-glass { background: var(--pane-line); border-radius: 2px; }
+.elev-void { position: absolute; background: var(--surface); }
+/* drawn around the cells (ui.js frontView): parts, the top board, mattresses, open space, casters, glass panes */
+.elev-shape { position: absolute; pointer-events: none; }
+.elev-frame.is-parts { background: none; box-shadow: none; } /* drawn as its parts (desk, bed, wagon), not one box */
+.elev-part { background: var(--f-color, var(--wood)); border-radius: 2px; box-shadow: inset 0 0 0 1px var(--edge-c); }
+.elev-top { background: var(--edge-c); border-radius: 1px; }
+.elev-mattress { background: var(--paper); border-radius: 3px 3px 8px 8px; box-shadow: inset 0 -2px 0 var(--edge-c); }
+.elev-open { background: var(--surface); }
+.elev-caster { border-radius: 50%; background: var(--knob); }
+/* one door over its cells (model.doorLeaves, design 2026-11-06 §6): the leaf is drawn under its cells, which stay the
+   buttons and are see-through, with a faint line where a shelf is behind the door; glass leaves are round 1's panes;
+   mirror leaves a cool gradient in a wooden border (to the edges on a mirror cabinet); the leaf draws the one knob, at
+   its handle height (--ky), over the cells */
+.elev-leaf { border-radius: 2px; background: var(--front); box-shadow: inset 0 0 0 1px var(--edge-c); }
+.elev-leaf[data-face="glass"] { background: var(--pane-line); box-shadow: none; }
+.elev-leaf[data-face="mirror"] {
+  background: linear-gradient(160deg, var(--leaf-mirror-a), var(--leaf-mirror-b)) 4px 4px / calc(100% - 8px) calc(100% - 8px) no-repeat, var(--front);
+}
+.elev-leaf[data-face="mirror"][data-full] { background: linear-gradient(160deg, var(--leaf-mirror-a), var(--leaf-mirror-b)); }
+.elev-leaf::after {
+  content: ""; position: absolute; z-index: 1; top: calc(var(--ky, .5) * 100%); width: 4px; height: min(24%, 30px);
+  transform: translateY(-50%); border-radius: 2px; background: var(--knob);
+}
+.elev-leaf[data-face="glass"]::after { width: 6px; height: 6px; border-radius: 50%; }
+.elev-leaf[data-side="end"]::after { right: 7px; }
+.elev-leaf[data-side="start"]::after { left: 7px; }
+.elev-leaf:not([data-side])::after { content: none; }                  /* a fixed mirror: no knob */
+.elev-cell[data-leaf] { background: transparent; box-shadow: none; }
+.elev-cell:is([data-leaf="mid"], [data-leaf="bottom"]) { box-shadow: inset 0 1px 0 var(--leaf-line); }
+.elev-cell[data-face="glass"] { --edge-c: var(--pane-line); background: var(--pane); box-shadow: inset 0 0 0 1px var(--edge-c); }
+.elev .elev-cell[data-leaf] .knob { display: none; }                     /* (0,4,0): beats .elev-cell.has-knob .knob */
+/* the labels where a knob meets them (a phone's narrow cells): a leaf comes before its cells, so at the knob's z-index
+   they are painted over it, and a ringed cell (z-index 2) still over them (review fix 11-06) */
+.elev-cell[data-leaf] > :is(.elev-inner, .elev-badge) { position: relative; z-index: 1; }
+@media (hover: hover) {
+  .elev-cell[data-leaf]:not([data-face="glass"]):hover { background: color-mix(in oklab, var(--surface) 14%, transparent); }
+}
+.elev[data-voids="closed"] .elev-void { border-radius: 2px; background: var(--front); box-shadow: inset 0 0 0 1px var(--edge-c); }
+.mini-leaf { border-radius: 1px; background: var(--front); box-shadow: inset 0 0 0 .5px var(--edge-c); }
+.mini-leaf[data-face="glass"] { background: var(--pane-line); box-shadow: none; }
+.mini-leaf[data-face="mirror"] { background: var(--leaf-mirror-b); }
+.mini-cell[data-leaf] { background: transparent; box-shadow: none; }
+.mini-cell[data-face="glass"] { --edge-c: var(--pane-line); background: var(--pane); box-shadow: inset 0 0 0 .5px var(--edge-c); }
+.mini[data-voids="closed"] .mini-cell[data-kind="void"] { background: var(--front); }
+@media (hover: hover) { .elev-cell:hover { filter: brightness(1.07); } }
+.elev-cell:active { filter: brightness(.95); }
+.elev-cell.is-selected, .elev-cell.is-recent {
+  z-index: 2; box-shadow: inset 0 0 0 1px var(--edge-c), 0 0 0 3px var(--tape), 0 0 0 7px var(--tape-soft);
+}
+.elev-cell.is-hit::after {
+  content: ""; position: absolute; inset: 3px; border: 2px dashed var(--tape); border-radius: 2px; pointer-events: none;
+}
+.app .elev-cell:focus-visible { z-index: 3; outline: 3px solid var(--ai); outline-offset: 2px; }
+@media (pointer: coarse) { .elev:not(.is-compact) .elev-cell::before { content: ""; position: absolute; inset: -4px 0; } }
+.elev-inner { display: flex; align-items: center; justify-content: center; gap: 5px; max-width: 100%; min-width: 0; }
+.elev-cell:is([data-fit="stack"], [data-fit="key-stack"]) .elev-inner { flex-direction: column; gap: 4px; }
+.elev-cell[data-size="s"] .elev-inner { gap: 4px; }
+.elev-cell[data-size="s"]:is([data-fit="stack"], [data-fit="key-stack"]) .elev-inner { gap: 3px; }
+.elev-cell[data-fit="badge"] .elev-inner { display: none; }
+/* a label that does not fit is written in the legend; the cell's tape carries its letter */
+.tape-key { display: none; }
+.elev-cell:is([data-fit="key-row"], [data-fit="key-stack"]) .tape-text { display: none; }
+.elev-cell:is([data-fit="key-row"], [data-fit="key-stack"]) .tape-key { display: inline; }
+.tape {
+  display: block; min-width: 0; max-width: 100%; padding: 3px 8px 3px; background: var(--tape); color: var(--tape-ink);
+  font-size: 12px; font-weight: 700; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transform: rotate(var(--tilt, -1deg));
+  clip-path: polygon(0 8%, 3px 0, 100% 0, calc(100% - 2px) 26%, 100% 52%, calc(100% - 3px) 78%, 100% 100%, 2px 100%, 0 74%, 3px 48%, 0 22%);
+}
+.elev-cell[data-size="s"] .tape { padding: 2px 6px; font-size: 11px; }
+.tape[data-tear="1"] { clip-path: polygon(2px 0, 100% 4%, calc(100% - 3px) 34%, 100% 66%, calc(100% - 1px) 100%, 0 96%, 3px 70%, 0 40%, 2px 14%); }
+.tape[data-tear="2"] { clip-path: polygon(0 0, calc(100% - 2px) 0, 100% 22%, calc(100% - 3px) 46%, 100% 72%, calc(100% - 2px) 100%, 0 100%, 3px 82%, 0 58%, 2px 30%); }
+.elev-count {
+  flex: none; padding: 3px 6px; border-radius: 999px; background: var(--surface); color: var(--ink);
+  font-size: 11px; font-weight: 700; line-height: 1; white-space: nowrap; box-shadow: 0 0 0 1px var(--edge-c);
+}
+.elev-cell[data-size="s"] .elev-count { min-width: 18px; padding: 2px 5px; font-size: 10px; text-align: center; }
+.elev-cell[data-size="s"] .elev-unit { display: none; }
+.elev-cell.is-empty .elev-count { color: var(--ink-2); font-weight: 500; }
+.elev-badge { display: none; }
+.elev-cell[data-fit="badge"] .elev-badge {
+  display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 1px;
+  background: var(--tape); color: var(--tape-ink); font-size: 11px; font-weight: 700; line-height: 1; transform: rotate(-3deg);
+}
+.knob { display: none; pointer-events: none; }
+.elev-cell.has-knob .knob { display: block; flex: none; background: var(--knob); border-radius: 2px; }
+.elev-cell.has-knob[data-kind="drawer"] .knob { width: min(30%, 36px); height: 4px; margin-bottom: 2px; }
+.elev-cell.has-knob[data-kind="door"] .knob,
+.elev-cell.has-knob[data-kind="slide"] .knob { position: absolute; top: 50%; width: 4px; height: min(24%, 30px); transform: translateY(-50%); }
+.elev-cell.has-knob[data-kind="slide"] .knob { width: 9px; height: 9px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 2px var(--knob); }
+.elev-cell[data-side="end"] .knob { right: 7px; }
+.elev-cell[data-side="start"] .knob { left: 7px; }
+.elev-cell.has-knob[data-kind="lid"] .knob { position: absolute; top: calc(12% + 6px); width: min(26%, 32px); height: 4px; }
+/* スライド棚: open like a shelf, its board's front lip a band along the bottom with a finger pull */
+.elev-cell[data-kind="tray"] {
+  background: linear-gradient(var(--front), var(--front)) 50% 100% / calc(100% - 4px) 12% no-repeat, var(--recess);
+}
+.elev-cell.has-knob[data-kind="tray"] .knob { position: absolute; bottom: 4%; width: min(26%, 32px); height: 3px; }
+/* おもちゃ収納 (look bins): a drawer is a plastic bin with no front board — its own front a little inside the opening
+   (the dark gap round it), its rim a line near the top, the grip a short bar under the rim */
+.elev[data-look="bins"] .elev-cell[data-kind="drawer"] {
+  background: linear-gradient(var(--edge-c), var(--edge-c)) 50% 10% / calc(100% - 6px) 2px no-repeat,
+    linear-gradient(var(--front), var(--front)) 50% 100% / calc(100% - 6px) 90% no-repeat, var(--recess);
+}
+.elev[data-look="bins"] .elev-cell.has-knob[data-kind="drawer"] .knob { position: absolute; top: calc(10% + 5px); height: 5px; border-radius: 3px; }
+/* ランドリーワゴン (look laundry): no box round the baskets — the wagon's body part is not painted, only the steel bars
+   (lookShapes) and woven baskets with a rim */
+.elev[data-look="laundry"] .elev-part { background: none; box-shadow: none; }
+.elev[data-look="laundry"] .elev-cell[data-kind="drawer"] {
+  background: linear-gradient(var(--edge-c), var(--edge-c)) 0 0 / 100% 3px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 6px, var(--weave) 6px 8px),
+    repeating-linear-gradient(0deg, transparent 0 5px, var(--weave) 5px 6px), var(--front);
+}
+.elev[data-look="laundry"] .elev-cell.has-knob[data-kind="drawer"] .knob { position: absolute; top: 9px; height: 5px; border-radius: 3px; }
+/* すき間ワゴン (look side): the front is one closed panel; each shelf shows a dark strip on the left, where it opens */
+.elev[data-look="side"] .elev-cell[data-kind="shelf"] {
+  background: linear-gradient(var(--recess), var(--recess)) 0 0 / 14% 100% no-repeat, var(--front);
+}
+.elev-bar { z-index: 1; background: var(--edge-c); border-radius: 1px; }
+/* the handle comes after the cells (lookShapes), so it is painted over their panels without a z-index; the labels it
+   runs across are painted over it, and a ringed cell (z-index 2) still over them (review fix 11-06) */
+.elev-handle { background: var(--knob); border-radius: 3px; }
+.elev[data-look="side"] .elev-cell > :is(.elev-inner, .elev-badge) { position: relative; z-index: 1; }
+.mini-cell[data-kind="tray"] { background: linear-gradient(var(--front), var(--front)) 50% 100% / 100% 16% no-repeat, var(--recess); }
+.mini[data-look="bins"] .mini-cell[data-kind="drawer"] {
+  background: linear-gradient(var(--front), var(--front)) 50% 100% / calc(100% - 2px) 88% no-repeat, var(--recess);
+}
+.mini[data-look="laundry"] .mini-part { background: none; box-shadow: none; }
+.mini[data-look="laundry"] .mini-cell[data-kind="drawer"] { background-image: repeating-linear-gradient(90deg, transparent 0 3px, var(--weave) 3px 4px); }
+.mini[data-look="side"] .mini-cell[data-kind="shelf"] { background: var(--front); }
+.mini-bar { background: var(--edge-c); }
+.mini-handle { background: var(--knob); }
+/* ---- 収納のしかたがちがう家具 (design 2026-11-12 §4.1): what frontView's withVariants adds. Every selector below is
+   new (a flap cell, the shapes flap / fold / unitbox / rail / tatami, the faces flap / closed / fold / back), so the older
+   pieces are drawn as they were. */
+.elev, .mini { --tatami: #c9c58f; --heri: #56613f; --set-back: var(--line); }
+@supports (color: color-mix(in srgb, currentColor 50%, transparent)) {
+  .elev, .mini {
+    --tatami: color-mix(in oklab, #bdb873 76%, var(--surface));          /* rush: lighter or darker with the theme */
+    --heri: color-mix(in oklab, #4c5a37 82%, var(--ui-shade));           /* the mats' cloth edge */
+    --set-back: color-mix(in oklab, var(--recess) 60%, var(--ui-shade)); /* a shelf standing behind the front units */
+  }
+}
+/* フラップ扉 (model.flapRuns): one panel per run under its see-through cells (they carry data-leaf, as a door leaf's
+   do) — a hinge at each bottom corner, where it turns, and the bar handle near its top edge, painted over the cells
+   like a leaf's knob; where a shelf is behind a flap of several cells, a dashed line */
+.elev-flap {
+  border-radius: 2px; box-shadow: inset 0 0 0 1px var(--edge-c);
+  background: linear-gradient(var(--knob), var(--knob)) 7px 100% / 10px 3px no-repeat,
+    linear-gradient(var(--knob), var(--knob)) calc(100% - 7px) 100% / 10px 3px no-repeat, var(--front);
+}
+.elev-flap::after {
+  content: ""; position: absolute; z-index: 1; left: 50%; top: clamp(4px, 9%, 12px); width: min(30%, 40px); height: 4px;
+  transform: translateX(-50%); border-radius: 2px; background: var(--knob);
+}
+.elev-cell[data-face="flap"]:is([data-leaf="mid"], [data-leaf="bottom"]) {
+  background: repeating-linear-gradient(90deg, var(--leaf-line) 0 5px, transparent 5px 9px) 0 0 / 100% 1px no-repeat; box-shadow: none;
+}
+.elev.is-compact .elev-flap::after { content: none; }                   /* no handles in the locator, as for leaves */
+.mini-flap {
+  border-radius: 1px; box-shadow: inset 0 0 0 .5px var(--edge-c);
+  background: linear-gradient(var(--knob), var(--knob)) 50% 16% / 34% 1px no-repeat, var(--front);
+}
+/* a 床板下のふた bed: the ふた is the deck over the cell, whose own front is a fixed board (the line near its top is
+   the deck's edge; no handle on it); a ふた with no compartment under the deck (model.lidBedLayout's `closed`) is a
+   plain front board */
+.elev[data-style="lidbed"] .elev-cell[data-kind="lid"] .knob { display: none; }
+.elev-cell[data-face="closed"] { background: var(--front); }
+.mini .mini-cell[data-face="closed"] { background: var(--front); }  /* (0,3,0): the minis' kind rules come later */
+/* 畳 (a 畳ベッド's mats in place of the mattress, the 畳ユニット's top): rush with its weave under the cloth edge */
+.elev-tatami {
+  border-radius: 2px 2px 0 0; box-shadow: inset 0 -1px 0 var(--edge-c);
+  background: linear-gradient(var(--heri), var(--heri)) 0 0 / 100% 3px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 4px, color-mix(in oklab, var(--heri) 20%, transparent) 4px 5px), var(--tatami);
+}
+.mini-tatami { background: linear-gradient(var(--heri), var(--heri)) 0 0 / 100% 1px no-repeat, var(--tatami); }
+/* 折れ戸 (model.foldRule): a pair's two panels under its see-through cells — the fold down its middle, a small knob
+   by the fold on the panel that leads (--ky: its height) — and the cells behind as dashed lines */
+.elev-fold {
+  border-radius: 2px; box-shadow: inset 0 0 0 1px var(--edge-c);
+  background: linear-gradient(var(--edge-c), var(--edge-c)) 50% 0 / 1px 100% no-repeat, var(--front);
+}
+.elev-fold::after {
+  content: ""; position: absolute; z-index: 1; top: calc(var(--ky, .5) * 100%); width: 7px; height: 7px;
+  transform: translateY(-50%); border-radius: 50%; background: var(--knob);
+}
+.elev-fold[data-side="end"]::after { left: calc(50% + 6px); }
+.elev-fold[data-side="start"]::after { right: calc(50% + 6px); }
+.elev-cell[data-face="fold"] { background: transparent; box-shadow: none; outline: 1px dashed var(--leaf-line); outline-offset: -2px; }
+.elev-cell[data-face="fold"] > :is(.elev-inner, .elev-badge) { position: relative; z-index: 1; }
+.elev.is-compact .elev-fold::after { content: none; }
+.mini-fold {
+  border-radius: 1px; box-shadow: inset 0 0 0 .5px var(--edge-c);
+  background: linear-gradient(var(--edge-c), var(--edge-c)) 50% 0 / .5px 100% no-repeat, var(--front);
+}
+.mini .mini-cell[data-face="fold"] { background: transparent; box-shadow: none; }
+/* スライド式本棚 (model.slideFront): each front unit a box of its own (an outline round its cells), the back shelf's
+   cells set back (darker), the rails the units run on along the top and the bottom of the opening */
+.elev-unitbox { border-radius: 2px; background: var(--front); box-shadow: 0 0 0 2px var(--edge-c); }
+.elev-rail { z-index: 1; min-height: 2px; background: var(--knob); }
+.elev-cell[data-face="back"] { background: var(--set-back); }
+.mini-unitbox { background: var(--front); box-shadow: 0 0 0 .5px var(--edge-c); }
+.mini-rail { background: var(--knob); }
+.mini .mini-cell[data-face="back"] { background: var(--set-back); }
+/* ガラスの引き戸 (model.glassSlideRows): a glass door's pane (the data-face="glass" rules above) in the panel's wooden
+   frame */
+.elev-cell[data-kind="slide"][data-face="glass"] { box-shadow: inset 0 0 0 1px var(--knob), inset 0 0 0 4px var(--front), inset 0 0 0 5px var(--edge-c); }
+.mini .mini-cell[data-kind="slide"][data-face="glass"] { background: var(--pane); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.legend li { display: flex; min-width: 0; max-width: 100%; }
+.legend-row {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 36px; margin: 0;
+  padding: 4px 12px 4px 7px; border: 0; border-radius: 999px; background: var(--surface-2); color: var(--ink);
+  text-align: left; font-size: var(--fs-sm); line-height: 1.35;
+}
+.app[data-layout="mobile"] .legend-row { min-height: 44px; }
+.legend-row.is-selected { box-shadow: inset 0 0 0 2px var(--tape); }
+@media (hover: hover) { .legend-row:hover { background: var(--ai-soft); } }
+.legend-num {
+  flex: none; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 1px;
+  background: var(--tape); color: var(--tape-ink); font-size: 11px; font-weight: 700; transform: rotate(-3deg);
+}
+.legend-label { min-width: 0; overflow-wrap: anywhere; }
+.legend-count { flex: none; color: var(--ink-2); font-size: var(--fs-xs); font-weight: 700; }
+
+/* compact front view: the cell screen's locator (no labels; the open cell is filled with tape) */
+.elev.is-compact { display: block; padding: 0; }
+.elev.is-compact .elev-fig { width: calc(var(--elev-max-h) * var(--fw) / var(--fh)); max-width: 132px; }
+.elev.is-compact .elev-row { gap: 0; }
+.elev.is-compact :is(.elev-dim, .elev-inner, .elev-badge, .knob), .elev.is-compact .elev-frame::after { display: none; }
+.elev.is-compact .elev-leaf::after { content: none; }    /* no knobs, as round 1 (a narrow leaf's stood out; review fix 11-06) */
+.elev.is-compact .elev-cell { padding: 0; }
+.elev.is-compact .elev-cell.is-selected { background: var(--tape); box-shadow: inset 0 0 0 1px var(--edge-c), 0 0 0 2px var(--tape-ink); }
+
+/* mini front view (furniture cards) */
+.mini { --mini: 40px; display: grid; place-items: center; width: var(--mini); height: var(--mini); }
+.mini-frame {
+  position: relative; display: block; aspect-ratio: var(--fw) / var(--fh);
+  width: min(var(--mini), calc(var(--mini) * var(--fw) / var(--fh))); background: var(--f-color, var(--wood)); border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--edge-c);
+}
+.mini-cell { position: absolute; display: block; border-radius: 1px; background: var(--front); box-shadow: inset 0 0 0 .5px var(--edge-c); }
+.mini-cell[data-kind="shelf"] { background: var(--recess); }
+.mini-cell[data-kind="slide"] { background: var(--paper); }
+.mini-cell[data-kind="void"] { background: var(--surface-2); }
+.mini-cell[data-kind="hang"] { background: linear-gradient(var(--front), var(--front)) 50% 8% / 80% 1px no-repeat, var(--recess); }
+.mini-cell[data-kind="lid"] { background: linear-gradient(var(--edge-c), var(--edge-c)) 0 14% / 100% 1px no-repeat, var(--front); }
+.mini-cell[data-face="panel"] { background: linear-gradient(var(--edge-c), var(--edge-c)) 0 1px / 100% 1px no-repeat, var(--front); }
+.mini[data-look="file"] .mini-cell[data-face="panel"] {
+  background: linear-gradient(162deg, var(--recess) 0 42%, var(--edge-c) 42% calc(42% + 1px), var(--front) calc(42% + 1px));
+}
+.mini[data-look="glass"] .mini-cell[data-kind="door"] { --edge-c: var(--pane-line); background: var(--pane); }
+.mini-shape { position: absolute; display: block; }
+.mini-frame.is-parts { background: none; box-shadow: none; }
+.mini-part { background: var(--f-color, var(--wood)); border-radius: 1px; box-shadow: inset 0 0 0 .5px var(--edge-c); }
+.mini-top { min-height: 1.5px; background: var(--edge-c); }
+.mini-mattress { background: var(--paper); border-radius: 1px 1px 2px 2px; box-shadow: inset 0 -.5px 0 var(--edge-c); }
+.mini-open { background: var(--surface-2); }
+.mini-caster { border-radius: 50%; background: var(--knob); }
+.mini-glass { border-radius: 1px; background: var(--pane-line); }
+
+/* cell screen */
+.cell-info { display: flex; align-items: center; gap: 14px; }
+.cell-locator {
+  display: grid; place-items: center; flex: none; min-width: 76px; min-height: 76px; margin: 0; padding: 10px;
+  border: 1px solid transparent; border-radius: var(--r-md); background: var(--surface-2); color: inherit; cursor: pointer;
+  transition: background-color .15s, border-color .15s, transform .12s;
+}
+.cell-locator:active { transform: scale(0.97); }
+@media (hover: hover) { .cell-locator:hover { background: var(--ai-soft); border-color: var(--ai-ring); } }
+.cell-locator .elev.is-compact { --elev-max-h: 64px; pointer-events: none; } /* same size in both layouts */
+.cell-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.cell-meta-top { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
+.inner-dims { font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+
+/* item tiles */
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px; }
+.tile {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0;
+  background: none; color: var(--ink); text-align: left;
+}
+.tile .thumb { width: 100%; aspect-ratio: 1; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line); transition: transform .12s; }
+.tile:active .thumb { transform: scale(0.97); }
+.app .tile:focus-visible { outline: none; }
+.tile:focus-visible .thumb { outline: 3px solid var(--ai); outline-offset: 2px; }
+.tile-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; padding: 0 2px; }
+.tile-name {
+  font-size: var(--fs-sm); font-weight: 500; line-height: 1.38; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.tile.is-fresh .thumb { animation: fresh 1.8s var(--ease-out); }
+@keyframes fresh {
+  0% { box-shadow: inset 0 0 0 1px var(--line), 0 0 0 0 var(--tape); }
+  18% { box-shadow: inset 0 0 0 1px var(--line), 0 0 0 5px var(--tape); }
+  100% { box-shadow: inset 0 0 0 1px var(--line), 0 0 0 0 var(--tape); }
+}
+
+/* photo thumbnails (placeholder initial under the image) */
+.thumb { position: relative; display: block; overflow: hidden; flex: none; background: var(--surface-2); }
+.thumb .ph {
+  position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-2);
+  font-family: var(--font-display); font-size: 30px; font-weight: 700; line-height: 1; transition: opacity .2s;
+}
+.thumb[data-tint="0"] { background: var(--tape-soft); }
+.thumb[data-tint="0"] .ph { color: var(--tape-text); }
+.thumb[data-tint="1"] { background: var(--ai-soft); }
+.thumb[data-tint="1"] .ph { color: var(--ai); }
+.thumb[data-tint="2"] { background: var(--wood-soft); }
+.thumb[data-tint="2"] .ph { color: var(--wood-ink); }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s; }
+.thumb.is-loaded img { opacity: 1; }
+.thumb.is-broken img { display: none; }
+.thumb.has-photo:not(.is-loaded):not(.is-broken) .ph { opacity: .3; }
+.thumb-sm { width: 44px; height: 44px; border-radius: var(--r-sm); }
+.thumb-sm .ph { font-size: 18px; }
+.thumb-lg { width: 100%; aspect-ratio: 4 / 3; min-height: 160px; max-height: min(44vh, 380px); border-radius: var(--r-lg); }
+.thumb-lg .ph { font-size: 64px; }
+
+/* rows (things without a place) */
+.rows, .results { margin: 0; padding: 0; list-style: none; }
+.row, .res-row {
+  display: grid; align-items: center; gap: 12px; width: 100%; min-height: 62px; margin: 0; padding: 8px 2px;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink); text-align: left;
+}
+.row { grid-template-columns: 44px minmax(0, 1fr) 16px; }
+.res-row { grid-template-columns: 48px minmax(0, 1fr) 16px; min-height: 68px; }
+.res-row .thumb-sm { width: 48px; height: 48px; }
+.results li:first-child .res-row { border-top: 1px solid var(--line); }
+@media (hover: hover) { .row:hover, .res-row:hover { background: var(--surface-2); } }
+.row-text, .res-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.row-name, .res-name { font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.row-sub { font-size: var(--fs-xs); color: var(--ink-2); }
+.res-name mark { padding: 0 2px; border-radius: 2px; background: var(--tape); color: var(--tape-ink); }
+.res-place { display: flex; align-items: flex-start; gap: 4px; color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.45; }
+.res-place .ic { margin-top: 1px; color: var(--ai); }
+.res-loc { overflow-wrap: anywhere; }
+.row-chev, .res-chev { color: var(--ink-2); }
+/* marks: the chip after a row's name, a dot before the line of 出ている物, a third line in search results */
+.row-head { min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.row-head .chip-mark { margin-left: 6px; }
+.row-sub[data-status]::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%;
+  background: var(--tape); vertical-align: 1px;
+}
+.row-sub[data-status="inUse"]::before { background: var(--ai); }
+.res-status { display: flex; align-items: flex-start; gap: 4px; color: var(--ink); font-size: var(--fs-xs); font-weight: 500; line-height: 1.45; }
+.res-status .ic { margin-top: 1px; color: var(--ai); }
+.res-status[data-status="lent"] .ic { color: var(--tape-text); }
+.res-status-text { min-width: 0; overflow-wrap: anywhere; }
+.res-status mark { padding: 0 2px; border-radius: 2px; background: var(--tape); color: var(--tape-ink); }
+
+/* item detail */
+.screen-item { gap: 16px; }
+.item-photo { display: block; width: 100%; margin: 0; padding: 0; border: 0; border-radius: var(--r-lg); background: none; cursor: zoom-in; }
+.item-photo:disabled { cursor: default; opacity: 1; }
+.item-photo .thumb-lg { box-shadow: inset 0 0 0 1px var(--line); }
+/* half a phone screen still shows where it is and what can be done; a tap opens the whole photo */
+.app[data-layout="mobile"] .item-photo .thumb-lg { min-height: 132px; max-height: 26vh; }
+.item-nophoto {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 9px 8px 9px 9px; border: 1.5px dashed var(--line); border-radius: var(--r-md);
+}
+.item-nophoto-text { min-width: 0; color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.5; }
+.item-nophoto .btn { margin: -4px 0; }
+.item-memo { padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); }
+.item-memo .sec-title { font-size: var(--fs-xs); }
+.item-memo-text { margin: 4px 0 0; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.item-loc {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px 10px;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.loc-ic { color: var(--ai); }
+.loc-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.loc-caption { color: var(--ink-2); font-size: var(--fs-xs); }
+.loc-text { font-weight: 700; line-height: 1.45; overflow-wrap: anywhere; }
+.item-loc .btn { grid-column: 1 / -1; justify-self: stretch; }
+.item-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.item-actions .btn { padding: 0 8px; }
+.item-dates { margin: -4px 0 0; color: var(--ink-2); font-size: var(--fs-xs); }
+/* 状態 (しまってある / 使用中 / 貸し出し中) and the lend dialog */
+.item-status {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px 10px;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.status-ic { align-self: start; margin-top: 12px; color: var(--ink-2); } /* beside 状態 and the mark, also when a long name wraps */
+.item-status[data-status="inUse"] .status-ic { color: var(--ai); }
+.item-status[data-status="lent"] .status-ic { color: var(--tape-text); }
+.status-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.status-caption { color: var(--ink-2); font-size: var(--fs-xs); }
+.status-value { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.status-text { min-width: 0; font-weight: 700; line-height: 1.45; overflow-wrap: anywhere; }
+.status-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; transition: opacity .15s; }
+.status-actions .btn { flex: 1 1 0; min-width: max-content; } /* even halves; a label that does not fit takes its row */
+.item-status.is-busy .status-actions { opacity: .6; transition-delay: .2s; } /* only a slow save dims the buttons */
+.input-date { min-width: 0; -webkit-appearance: none; appearance: none; text-align: left; }
+.input-date::-webkit-date-and-time-value { text-align: left; }
+/* on a phone it stays above the on-screen keyboard (the name field is typed into) */
+.app[data-layout="mobile"] .modal-alert .dialog.dialog-lend {
+  bottom: max(calc(10px + var(--safe-b)), calc(100% - var(--vvt, 0px) - var(--vvh, 100%) + 10px));
+  max-height: calc(var(--vvh, 100%) - var(--safe-t) - 40px);
+}
+
+/* ------------------------------------------------------------------ stage note */
+.stage-note {
+  position: absolute; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 24px; color: var(--ink-2); text-align: center; pointer-events: none;
+}
+.stage-note-ic { color: var(--ink-2); opacity: .7; }
+.stage-note-title { margin: 0; color: var(--ink); font-weight: 700; }
+.stage-note-text { margin: 0; font-size: var(--fs-sm); }
+
+/* ------------------------------------------------------------------ toasts */
+.toast-root {
+  position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t) + 70px); transform: translateX(-50%);
+  width: min(440px, calc(100% - 24px)); display: flex; flex-direction: column; align-items: center; gap: 8px;
+  pointer-events: none;
+}
+.app[data-layout="desktop"] .toast-root {
+  top: auto; bottom: 24px; left: calc((100% - var(--panel-w) - var(--edge)) / 2);
+}
+/* A long toast while the phone's sheet is up full (ui.js placeToasts): the toasts lie at the bottom, over the sheet's
+   content (it scrolls), and leave its head free: the handle, the back and camera buttons, the piece's name. */
+.app[data-layout="mobile"] .toast-root.is-low { top: auto; bottom: calc(var(--safe-b) + 16px); }
+.toast {
+  display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 11px 16px 11px 12px; border-radius: 999px;
+  background: var(--ink); color: var(--surface); box-shadow: var(--shadow); pointer-events: auto;
+  font-size: var(--fs-sm); font-weight: 700; line-height: 1.45; animation: toast-in .28s var(--ease-out);
+}
+.toast[data-kind="error"] { border-radius: var(--r-md); background: var(--danger); color: var(--surface); }
+.toast[data-kind="success"] .toast-ic { color: var(--toast-accent); }
+.toast.is-leaving { animation: toast-out .2s ease-in forwards; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-10px) scale(0.97); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(-6px) scale(0.98); } }
+.app[data-layout="desktop"] .toast { animation-name: toast-in-up; }
+@keyframes toast-in-up { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
+
+/* ------------------------------------------------------------------ データ: the overview's last section, restore progress */
+.data-text { margin: -4px 0 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.65; }
+.data-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.data-btn {
+  justify-content: flex-start; gap: 12px; min-width: 0; min-height: 64px; padding: 10px 16px 10px 11px;
+  text-align: left; white-space: normal;
+}
+.data-btn-ic {
+  display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 1px solid var(--line);
+  border-radius: var(--r-md); background: var(--surface); color: var(--ai);
+}
+.data-btn-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.data-btn-label { font-size: var(--fs-md); font-weight: 700; line-height: 1.4; }
+.data-btn-cap { color: var(--ink-2); font-size: var(--fs-xs); font-weight: 500; line-height: 1.5; }
+.data-btn-label, .data-btn-cap { word-break: auto-phrase; overflow-wrap: anywhere; text-wrap: pretty; }
+/* While one runs (aria-disabled keeps the focus where it is): the others fade, the running one stays readable. */
+.data-btn[aria-disabled="true"] { cursor: default; }
+.data-btn[aria-disabled="true"]:not(.is-busy) { opacity: .5; }
+.data-btn[aria-disabled="true"]:active { transform: none; }
+@media (hover: hover) {
+  .data-btn[aria-disabled="true"]:hover { background: var(--surface-2); border-color: var(--line); }
+}
+.data-note { padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-sm); }
+.data-note .ic { color: var(--ink-2); }
+.dialog-progress { gap: 14px; }
+.progress-bar {
+  position: relative; height: 8px; overflow: hidden; border-radius: 999px;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
+}
+.progress-fill {
+  position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; background: var(--ai);
+  transition: width .3s var(--ease-out);
+}
+.progress-count { margin: 0; text-align: right; }
+
+/* ------------------------------------------------------------------ dialogs */
+#modal-root { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+#modal-root:empty { display: none; }
+.modal-layer { position: absolute; inset: 0; pointer-events: auto; }
+.modal-layer.is-closing { pointer-events: none; }
+.modal-backdrop { position: absolute; inset: 0; background: var(--scrim); animation: fade-in .2s ease-out; }
+.modal-layer.is-closing .modal-backdrop { animation: fade-out .2s ease-in forwards; }
+.dialog { position: absolute; background: var(--surface); color: var(--ink); outline: none; }
+.app .dialog:focus-visible { outline: none; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: translate(-50%, -47%) scale(0.97); } }
+@keyframes pop-out { to { opacity: 0; transform: translate(-50%, -49%) scale(0.98); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(28px); } }
+@keyframes rise-out { to { opacity: 0; transform: translateY(20px); } }
+
+.modal-alert .dialog {
+  left: 50%; top: 50%; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow-y: auto;
+  padding: 22px; border-radius: var(--r-lg); box-shadow: var(--shadow);
+  transform: translate(-50%, -50%); animation: pop-in .22s var(--ease-out);
+}
+.modal-alert.is-closing .dialog { animation: pop-out .16s ease-in forwards; }
+.app[data-layout="mobile"] .modal-alert .dialog {
+  left: 10px; right: 10px; top: auto; bottom: calc(10px + var(--safe-b)); width: auto; max-height: calc(100% - var(--safe-t) - 40px);
+  padding: 20px 18px 18px; border-radius: 22px; transform: none; animation-name: rise-in;
+}
+.app[data-layout="mobile"] .modal-alert.is-closing .dialog { animation: rise-out .18s ease-in forwards; }
+.dialog-card { display: flex; flex-direction: column; gap: 12px; }
+.dialog-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.dialog-text { margin: -4px 0 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.65; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.app[data-layout="mobile"] .dialog-actions .btn { flex: 1; min-height: 48px; }
+.choice-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.choice {
+  justify-content: flex-start; width: 100%; min-width: 0; min-height: 50px; padding: 8px 16px; border-color: var(--line);
+  background: var(--surface-2); color: var(--ink); white-space: normal; overflow-wrap: anywhere; text-align: left;
+}
+.choice-danger { color: var(--danger); }
+@media (hover: hover) { .choice:hover { background: var(--ai-soft); border-color: var(--ai-ring); } }
+.dialog-choose .dialog-actions .btn { flex: 1; }
+.dialog-move .place { margin-top: 2px; }
+
+/* item form: full screen on phones, centred dialog on desktop */
+.modal-sheet .dialog { display: flex; flex-direction: column; overflow: hidden; }
+.app[data-layout="mobile"] .modal-sheet .dialog {
+  left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100%); animation: rise-in .28s var(--ease-out);
+}
+.app[data-layout="mobile"] .modal-sheet.is-closing .dialog { animation: rise-out .2s ease-in forwards; }
+.app[data-layout="desktop"] .modal-sheet .dialog {
+  left: 50%; top: 50%; width: min(680px, calc(100% - 48px)); max-height: min(760px, calc(100% - 48px));
+  border-radius: var(--r-lg); box-shadow: var(--shadow); transform: translate(-50%, -50%); animation: pop-in .22s var(--ease-out);
+}
+.app[data-layout="desktop"] .modal-sheet.is-closing .dialog { animation: pop-out .16s ease-in forwards; }
+.form-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: calc(var(--safe-t) + 8px) 8px 8px 20px; border-bottom: 1px solid var(--line);
+}
+.app[data-layout="desktop"] .form-head { padding: 12px 10px 12px 24px; }
+.form-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; }
+/* 続けて登録: the count on a strip of tape beside the title, the line of what was just saved under them */
+.form-titles { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; }
+.form-run-chip {
+  padding: 3px 9px; background: var(--tape); color: var(--tape-ink); font-size: 12px; font-weight: 700; line-height: 1.3;
+  white-space: nowrap; transform: rotate(-1.5deg);
+  clip-path: polygon(0 8%, 3px 0, 100% 0, calc(100% - 2px) 26%, 100% 52%, calc(100% - 3px) 78%, 100% 100%, 2px 100%, 0 74%, 3px 48%, 0 22%);
+}
+.form-run-text {
+  flex: 1 0 100%; min-width: 0; margin: 0; color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.5;
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.form-body {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  display: flex; flex-direction: column; gap: 20px; padding: 18px 20px 28px;
+}
+.app[data-layout="desktop"] .form-body { display: grid; grid-template-columns: 236px minmax(0, 1fr); align-items: start; gap: 22px 26px; padding: 22px 24px 26px; }
+.app[data-layout="desktop"] .form-msg { grid-column: 1 / -1; }
+.form-fields { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.form-foot {
+  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px;
+  padding: 12px 16px calc(12px + var(--safe-b)); border-top: 1px solid var(--line); background: var(--surface);
+}
+.app[data-layout="desktop"] .form-foot { padding: 14px 24px; }
+.form-status { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 500; }
+.app[data-layout="mobile"] .form-status { width: 100%; justify-content: center; }
+.form-buttons { display: flex; gap: 8px; margin-left: auto; }
+.app[data-layout="mobile"] .form-buttons { flex: 1; }
+.app[data-layout="mobile"] .form-buttons .btn { flex: 1; min-height: 48px; }
+.app[data-layout="mobile"] .form-buttons .btn-primary { flex: 1.4; }
+/* a new thing: キャンセル · 登録して次へ · 登録する share one row down to 360 px. Labels never wrap: with very large text a
+   whole button goes to a second row instead. */
+.app[data-layout="mobile"] .form-buttons.has-next { flex-wrap: wrap; }
+.app[data-layout="mobile"] .form-buttons.has-next .btn { flex: 1 1 0; padding: 0 12px; }
+.form-msg { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-sm); font-weight: 700; line-height: 1.55; }
+
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.field-label { display: flex; align-items: center; gap: 6px; padding: 0; color: var(--ink); font-size: var(--fs-sm); font-weight: 700; }
+.req { padding: 1px 5px; border-radius: 4px; background: var(--danger-soft); color: var(--danger); font-size: 10.5px; font-weight: 700; line-height: 1.4; }
+.input, .select {
+  display: block; width: 100%; min-height: 48px; margin: 0; padding: 11px 13px; border: 1px solid var(--line);
+  border-radius: var(--r-md); background: var(--surface); color: var(--ink); font-size: 16px; line-height: 1.45;
+  transition: border-color .15s, box-shadow .15s;
+}
+.input::placeholder { color: var(--ink-2); }
+.input:focus, .select:focus { outline: none; border-color: var(--ai); box-shadow: 0 0 0 3px var(--ai-ring); }
+.input[aria-invalid="true"] { border-color: var(--danger); }
+.input:disabled, .select:disabled { opacity: .6; }
+.textarea { min-height: 92px; resize: vertical; }
+.select { padding-right: 40px; -webkit-appearance: none; appearance: none; text-overflow: ellipsis; }
+.select-wrap { position: relative; display: block; min-width: 0; }
+.select-wrap::after {
+  content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; pointer-events: none;
+  border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: translateY(-70%) rotate(45deg);
+}
+.select-wrap:has(.select:disabled)::after { opacity: .4; }
+.field-foot { display: flex; justify-content: space-between; gap: 10px; min-height: 18px; font-size: var(--fs-xs); line-height: 1.45; }
+.field-msg { color: var(--ink-2); }
+.field-msg.is-error { color: var(--danger); font-weight: 700; }
+.field-count { margin-left: auto; color: var(--ink-2); font-family: var(--font-mono); font-size: 11px; }
+.field-count.is-over { color: var(--danger); }
+.field-note { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.5; }
+
+.pf-body { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: start; gap: 14px; }
+.pf-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pf-preview[hidden] + .pf-side { grid-column: 1 / -1; } /* no preview (uploads off): the note gets the whole row */
+.app[data-layout="desktop"] .pf-body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pf-preview {
+  position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1;
+  overflow: hidden; border: 1.5px dashed var(--line); border-radius: var(--r-lg); background: var(--surface-2);
+}
+.app[data-layout="desktop"] .pf-preview { aspect-ratio: 4 / 3; }
+.pf-preview.is-pickable { cursor: pointer; }
+@media (hover: hover) { .pf-preview.is-pickable[data-state="empty"]:hover { border-color: var(--ai); background: var(--ai-soft); } }
+.pf-preview[data-state="image"], .pf-preview[data-state="loading"] { border-style: solid; }
+.pf-preview.is-drop { border-color: var(--ai); background: var(--ai-soft); }
+.pf-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.pf-preview[data-state="image"] .pf-img { opacity: 1; }
+.pf-empty { display: grid; place-items: center; color: var(--ink-2); }
+.pf-empty .ic { opacity: .75; }
+.pf-preview[data-state="image"] .pf-empty { visibility: hidden; }
+.pf-actions { display: grid; gap: 8px; }
+.pf-actions .btn { justify-content: flex-start; padding: 0 14px; }
+.pf-actions .btn-quiet { min-height: 40px; }
+.pf-hint { margin-top: 2px; }
+@media (hover: hover) and (pointer: fine) { .pf-camera { display: none; } }
+.app[data-layout="desktop"] .pf-actions .btn { justify-content: center; }
+.place { display: grid; gap: 10px; }
+.place-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.place-field .field-label { color: var(--ink-2); font-size: var(--fs-xs); font-weight: 500; }
+
+/* photo viewer */
+.modal-viewer .modal-backdrop { background: var(--viewer-bg); }
+.dialog.viewer { inset: 0; display: grid; place-items: center; padding: calc(var(--safe-t) + 64px) 12px calc(var(--safe-b) + 28px); background: transparent; animation: fade-in .2s ease-out; }
+.modal-viewer.is-closing .dialog { animation: fade-out .16s ease-in forwards; }
+.viewer-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-md); box-shadow: var(--shadow); }
+.viewer-close { position: absolute; top: calc(var(--safe-t) + 10px); right: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
+
+/* big panel (ui.openPanel, e.g. the furniture catalog): full screen on phones, a large centred dialog on desktop */
+.modal-panel .dialog { display: flex; flex-direction: column; overflow: hidden; }
+.app[data-layout="mobile"] .modal-panel .dialog {
+  left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100%); animation: rise-in .28s var(--ease-out);
+}
+.app[data-layout="mobile"] .modal-panel.is-closing .dialog { animation: rise-out .2s ease-in forwards; }
+.app[data-layout="desktop"] .modal-panel .dialog {
+  left: 50%; top: 50%; width: min(1040px, calc(100% - 64px)); height: min(820px, calc(100% - 64px));
+  border-radius: var(--r-lg); box-shadow: var(--shadow); transform: translate(-50%, -50%); animation: pop-in .22s var(--ease-out);
+}
+.app[data-layout="desktop"] .modal-panel.is-closing .dialog { animation: pop-out .16s ease-in forwards; }
+.big-panel-head {
+  flex: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; background: var(--surface);
+  padding: calc(var(--safe-t) + 8px) calc(var(--safe-r) + 8px) 10px calc(var(--safe-l) + 20px); border-bottom: 1px solid var(--line);
+}
+.app[data-layout="desktop"] .big-panel-head { padding: 12px 12px 12px 28px; }
+.big-panel-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.big-panel-title {
+  margin: 0; min-width: 0; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; line-height: 1.4;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.big-panel-tools { min-width: 0; padding-right: 12px; }
+.big-panel-tools[hidden] { display: none; }
+.big-panel-body {
+  flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: 16px calc(var(--safe-r) + 20px) calc(var(--safe-b) + 28px) calc(var(--safe-l) + 20px);
+}
+.app[data-layout="desktop"] .big-panel-body { padding: 20px 28px 28px; }
+
+/* ------------------------------------------------------------------ motion */
+@media (prefers-reduced-motion: reduce) {
+  .app *, .app *::before, .app *::after {
+    animation-duration: 1ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important; scroll-behavior: auto !important;
+  }
+}

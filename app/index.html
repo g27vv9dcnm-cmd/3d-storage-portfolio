@@ -1,0 +1,70 @@
+<title>しまいどころ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans+JP:wght@400;500;700&family=Zen+Maru+Gothic:wght@500;700&display=swap">
+<style>
+/* Layout: full-bleed 3D room as the stage; floating search bar on top; bottom sheet on phones, right-hand panel from 900px */
+:root {
+  --bg: #e7eaee;          /* room backdrop: cool plaster grey */
+  --surface: #fbfcfd;     /* panels, sheets, dialogs */
+  --surface-2: #f0f3f6;   /* inset wells, hover rows */
+  --ink: #1d2430;         /* primary text: indigo-black */
+  --ink-2: #5a6474;       /* secondary text */
+  --line: #d3d9e1;        /* hairlines */
+  --ai: #2c4f86;          /* 藍 indigo accent: primary actions, focus rings */
+  --ai-ink: #ffffff;      /* text on accent */
+  --tape: #e8c35a;        /* masking-tape yellow: compartment labels, selection glow */
+  --tape-ink: #3d3110;    /* text on tape */
+  --wood: #b98a5e;        /* oak detail */
+  --danger: #b3261e;
+  --ok: #2e7d4f;
+  --scrim: rgb(16 20 28 / 0.42);
+  --shadow: 0 10px 30px rgb(20 28 40 / 0.14), 0 2px 6px rgb(20 28 40 / 0.08);
+  --font-display: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "BIZ UDPGothic", "Yu Gothic", sans-serif;
+  --font-body: "IBM Plex Sans JP", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.9375rem;
+  --fs-lg: 1.0625rem;
+  --fs-xl: 1.25rem;
+  --fs-2xl: 1.5rem;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --panel-w: 380px;
+  --topbar-h: 56px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11151c; --surface: #1a2029; --surface-2: #222a35; --ink: #e6eaf0; --ink-2: #9aa3b1; --line: #2c3542;
+    --ai: #8fb1e8; --ai-ink: #0f1726; --tape: #e0bb55; --tape-ink: #2a210a; --wood: #c99d6e;
+    --danger: #f2827a; --ok: #6fcf97; --scrim: rgb(0 0 0 / 0.55);
+    --shadow: 0 10px 30px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11151c; --surface: #1a2029; --surface-2: #222a35; --ink: #e6eaf0; --ink-2: #9aa3b1; --line: #2c3542;
+  --ai: #8fb1e8; --ai-ink: #0f1726; --tape: #e0bb55; --tape-ink: #2a210a; --wood: #c99d6e;
+  --danger: #f2827a; --ok: #6fcf97; --scrim: rgb(0 0 0 / 0.55);
+  --shadow: 0 10px 30px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.3);
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: var(--fs-md); overflow: hidden; }
+</style>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/editor.css">
+
+<div id="app" class="app" data-mode="view" data-layout="mobile">
+  <div id="stage" class="stage" role="application" aria-label="部屋の3Dビュー"></div>
+  <header id="topbar" class="topbar"></header>
+  <aside id="panel" class="panel" aria-label="収納の一覧"></aside>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module" src="js/main.js"></script>
