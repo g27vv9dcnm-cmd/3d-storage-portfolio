@@ -1107,3 +1107,34 @@ body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
   background: linear-gradient(var(--knob), var(--knob)) 50% 0 / 1px 100% no-repeat, var(--f-color, var(--paper));
 }
 .mini .mini-cell[data-face="cover"] { background: transparent; box-shadow: none; }
+
+/* ------------------------------------------------------------------ 編集欄をたたむ (design 2026-11-25 B) */
+/* the edit mode's sheet down to a strip: the handle grows to hold its label; たたむ sits at the right of the handle row */
+.sheet-tuck-label {
+  position: absolute; z-index: 2; top: 24px; left: 0; right: 0; height: 28px; display: none; align-items: center;
+  justify-content: center; gap: 6px; background: var(--surface); font-size: var(--fs-sm); font-weight: 700; color: var(--ai);
+}
+.panel[data-snap="tuck"] .sheet-tuck-label { display: inline-flex; }
+.sheet-tuck {
+  position: absolute; z-index: 2; top: 0; right: 12px; display: inline-flex; align-items: center; gap: 4px;
+  height: 26px; padding: 0 10px; border: 0; border-radius: 0 0 10px 10px; background: transparent;
+  color: var(--ink-2); font: inherit; font-size: var(--fs-xs); font-weight: 700; cursor: pointer;
+}
+.sheet-tuck::before { content: ""; position: absolute; left: -4px; right: -4px; top: -18px; bottom: 0; } /* a 44 px target */
+.panel[data-snap="tuck"] .sheet-tuck, .app[data-layout="desktop"] .sheet-tuck { display: none; }
+@media (hover: hover) { .sheet-tuck:hover { color: var(--ai); } }
+
+/* ------------------------------------------------------------------ 横向きのスマホ (design 2026-11-25 A) */
+/* A phone on its side (#app[data-short], layout still "mobile": touch sizes, dialogs and the keyboard as on the phone):
+   the panel stands on the right as on a PC, narrower; the sheet is off (ui.js), so no handle and no たたむ */
+.app[data-short] { --panel-w: min(380px, 46vw); --edge: 8px; }
+.app[data-short] .panel {
+  top: var(--edge); right: calc(var(--safe-r) + var(--edge)); bottom: var(--edge); left: auto; width: var(--panel-w); height: auto;
+  border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--line), var(--shadow); transform: none; will-change: auto;
+}
+.app[data-short] .panel::after, .app[data-short] .sheet-handle, .app[data-short] .sheet-tuck { display: none; }
+.app[data-short] .notices { padding: 12px 14px 0; }
+.app[data-short] .pv-head { padding: 12px 14px 10px; }
+.app[data-short] :is(.pv-body, .editor-root) { padding: 0 14px 20px; }
+.app[data-short] .topbar { right: calc(var(--panel-w) + var(--edge) + var(--safe-r)); }
+.app[data-short] .toast-root { top: auto; bottom: 16px; left: calc((100% - var(--panel-w) - var(--edge)) / 2); width: min(420px, calc(100% - var(--panel-w) - 40px)); }

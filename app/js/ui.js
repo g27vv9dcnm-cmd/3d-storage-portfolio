@@ -5,6 +5,8 @@
 import { icon } from './icons.js';
 
 const SNAPS = ['peek', 'half', 'full'];
+// 編集欄をたたむ (design 2026-11-25 B): in the edit mode the sheet also goes down to a strip (its handle and a label)
+const TUCK_H = 52;
 const SNAP_RATIO = { peek: 0.26, half: 0.52, full: 0.9 };
 const SEARCH_DELAY = 150;
 const TOAST_MS = { info: 3200, success: 2600, error: 6000 };
@@ -480,13 +482,20 @@ function createSheet({ els, win, reducedMotion, isKeyboard, topCovered, onChange
   let touch = null;
   let suppressClick = false;
   let handle = null;
+  let tuckable = false; // the edit mode: 'tuck' is one of the snaps
+  let untuckTo = 'half';
+  const snapList = () => (tuckable ? ['tuck', ...SNAPS] : SNAPS);
 
   function measure() {
     height = els.app.clientHeight || win.innerHeight || 0;
     const full = Math.round(Math.max(180, Math.min(height * SNAP_RATIO.full, height - topCovered() - 8)));
     const half = Math.round(Math.min(full - 56, Math.max(height * SNAP_RATIO.half, 200)));
     const peek = Math.round(Math.min(half - 56, Math.max(height * SNAP_RATIO.peek, 150)));
-    snaps = { peek: Math.max(96, peek), half: Math.max(140, half), full };
+    snaps = { tuck: TUCK_H + safeBottom(), peek: Math.max(96, peek), half: Math.max(140, half), full };
+  }
+  function safeBottom() {
+    const v = parseFloat(win.getComputedStyle?.(els.app)?.getPropertyValue('--safe-b')) || 0;
+    return Number.isFinite(v) ? v : 0;
   }
 
   function place(v, animate) {
@@ -503,14 +512,15 @@ function createSheet({ els, win, reducedMotion, isKeyboard, topCovered, onChange
 
   function syncHandle() {
     if (!handle) return;
-    const label = current === 'full' ? 'パネルを縮める' : 'パネルを広げる';
+    const label = current === 'tuck' ? '編集欄をひらく' : current === 'full' ? 'パネルを縮める' : 'パネルを広げる';
     setAttr(handle, 'aria-label', label);
     panel.dataset.snap = current;
   }
 
   function snapTo(name, { animate = true } = {}) {
-    if (!SNAPS.includes(name)) return;
+    if (!snapList().includes(name)) return;
     const was = current;
+    if (name === 'tuck' && current !== 'tuck') untuckTo = current === 'full' ? 'half' : current;
     const changed = name !== current;
     current = name;
     if (!enabled) return;
@@ -543,7 +553,8 @@ function createSheet({ els, win, reducedMotion, isKeyboard, topCovered, onChange
 
   const rubber = (v) => {
     if (v > snaps.full) return snaps.full + Math.min(40, (v - snaps.full) * 0.25);
-    if (v < snaps.peek) return snaps.peek - Math.min(64, (snaps.peek - v) * 0.35);
+    const low = tuckable ? snaps.tuck : snaps.peek;
+    if (v < low) return low - Math.min(64, (low - v) * 0.35);
     return v;
   };
 
@@ -557,9 +568,10 @@ function createSheet({ els, win, reducedMotion, isKeyboard, topCovered, onChange
 
   function settle(v) {
     const projected = visible - v * 160;
-    let target = SNAPS.reduce((best, n) => (Math.abs(snaps[n] - projected) < Math.abs(snaps[best] - projected) ? n : best), 'peek');
-    if (v < -0.4 && snaps[target] <= visible) target = SNAPS.find((n) => snaps[n] > visible + 4) || 'full';
-    if (v > 0.4 && snaps[target] >= visible) target = [...SNAPS].reverse().find((n) => snaps[n] < visible - 4) || 'peek';
+    const list = snapList();
+    let target = list.reduce((best, n) => (Math.abs(snaps[n] - projected) < Math.abs(snaps[best] - projected) ? n : best), list[0]);
+    if (v < -0.4 && snaps[target] <= visible) target = list.find((n) => snaps[n] > visible + 4) || 'full';
+    if (v > 0.4 && snaps[target] >= visible) target = [...list].reverse().find((n) => snaps[n] < visible - 4) || list[0];
     snapTo(target, { animate: true });
   }
 
@@ -668,12 +680,13 @@ function createSheet({ els, win, reducedMotion, isKeyboard, topCovered, onChange
   function attachHandle(node) {
     handle = node;
     node.addEventListener('click', () => {
-      snapTo(current === 'full' ? 'half' : current === 'half' ? 'full' : 'half');
+      snapTo(current === 'tuck' ? untuckTo : current === 'full' ? 'half' : current === 'half' ? 'full' : 'half');
     });
     node.addEventListener('keydown', (e) => {
-      const i = SNAPS.indexOf(current);
-      if (e.key === 'ArrowUp' && i < SNAPS.length - 1) snapTo(SNAPS[i + 1]);
-      else if (e.key === 'ArrowDown' && i > 0) snapTo(SNAPS[i - 1]);
+      const list = snapList();
+      const i = list.indexOf(current);
+      if (e.key === 'ArrowUp' && i < list.length - 1) snapTo(list[i + 1]);
+      else if (e.key === 'ArrowDown' && i > 0) snapTo(list[i - 1]);
       else return;
       e.preventDefault();
     });
@@ -685,11 +698,20 @@ function createSheet({ els, win, reducedMotion, isKeyboard, topCovered, onChange
     relayout,
     snapTo,
     attachHandle,
+    // 'tuck' offered (the edit mode) or not: taken away while tucked, the sheet comes back up to where it was
+    setTuckable(on) {
+      on = !!on;
+      if (on === tuckable) return;
+      if (!on && current === 'tuck') snapTo(untuckTo === 'tuck' ? 'half' : untuckTo);
+      tuckable = on;
+    },
+    tuck() { if (tuckable && current !== 'tuck') snapTo('tuck'); },
+    untuck() { if (current === 'tuck') snapTo(untuckTo); },
     addScroller: (node) => { scrollers.add(node); syncPadding(); },
     get enabled() { return enabled; },
     get current() { return current; },
     visibleHeight: () => (enabled ? snaps[current] : 0),
-    atLeast: (name) => (SNAPS.indexOf(current) >= SNAPS.indexOf(name) ? current : name),
+    atLeast: (name) => (current !== 'tuck' && SNAPS.indexOf(current) >= SNAPS.indexOf(name) ? current : name),
   };
 }
 
@@ -1492,13 +1514,19 @@ export function createUI(root, { actions, model, onInsets } = {}) {
   const topbarInner = el('div', { class: 'topbar-inner' }, brand, search.root, modeSwitch);
   els.topbar.replaceChildren(topbarInner);
 
-  const handle = el('button', { type: 'button', class: 'sheet-handle', 'data-sheet-grab': '' }, el('span', { class: 'sheet-grip' }));
+  // (the label shows while the sheet is tucked down to a strip in the edit mode)
+  const handle = el('button', { type: 'button', class: 'sheet-handle', 'data-sheet-grab': '' }, el('span', { class: 'sheet-grip' }),
+    el('span', { class: 'sheet-tuck-label' }, iconEl('chevronUp', 16), el('span', { text: '編集欄をひらく' })));
+  // 編集欄をたたむ (design 2026-11-25 B): the phone's sheet in the edit mode goes down to a strip, the room above it
+  const tuckBtn = el('button', { type: 'button', class: 'sheet-tuck', 'aria-label': '編集欄をたたむ', hidden: true },
+    iconEl('chevronDown', 16), el('span', { text: 'たたむ' }));
+  tuckBtn.addEventListener('click', () => sheet.tuck());
   const notices = el('div', { class: 'notices', 'data-sheet-grab': '' });
   const head = el('div', { class: 'pv-head', 'data-sheet-grab': '' });
   const body = el('div', { class: 'pv-body', 'data-sheet-scroll': '' });
   const view = el('section', { class: 'pv', 'aria-labelledby': 'pv-title' }, head, body);
   const editorRoot = el('div', { class: 'editor-root', 'data-sheet-scroll': '', hidden: true });
-  els.panel.replaceChildren(handle, notices, view, editorRoot);
+  els.panel.replaceChildren(handle, tuckBtn, notices, view, editorRoot);
   sheet.attachHandle(handle);
   sheet.addScroller(body);
   sheet.addScroller(editorRoot);
@@ -2174,7 +2202,7 @@ export function createUI(root, { actions, model, onInsets } = {}) {
     }
     snapCtx = next;
     if (prev) {
-      if (prev.mode === 'edit') snapMemory.edit = sheet.current;
+      if (prev.mode === 'edit') snapMemory.edit = sheet.current === 'tuck' ? 'half' : sheet.current;
       else if (prev.type === 'overview') snapMemory.overview = sheet.current;
       else if (prev.type === 'results') snapMemory.results = sheet.current;
       if (next.type === 'results' && prev.type !== 'results' && prev.mode === 'view') {
@@ -2266,17 +2294,19 @@ export function createUI(root, { actions, model, onInsets } = {}) {
     Object.assign(stageNote.style, { top: `${ins.top}px`, right: `${ins.right}px`, bottom: `${ins.bottom}px`, left: `${ins.left}px` });
   }
 
+  // The panel on the right: a PC, or a phone on its side (state.short, design 2026-11-25 A)
+  const sidePanel = () => S?.layout === 'desktop' || !!S?.short;
   function measureChrome() {
     chrome.width = root.clientWidth || win.innerWidth || 0;
     chrome.height = root.clientHeight || win.innerHeight || 0;
     chrome.topCovered = Math.max(0, Math.round(topbarInner.getBoundingClientRect().bottom));
-    if (S?.layout === 'desktop') chrome.panelLeft = els.panel.getBoundingClientRect().left;
+    if (sidePanel()) chrome.panelLeft = els.panel.getBoundingClientRect().left;
   }
 
   function reportInsets() {
     if (!S) return;
     let insets;
-    if (S.layout === 'desktop') {
+    if (sidePanel()) {
       const right = Math.max(0, Math.round(chrome.width - (chrome.panelLeft || chrome.width)));
       insets = { top: chrome.topCovered, right, bottom: 0, left: 0 };
     } else {
@@ -3714,18 +3744,23 @@ export function createUI(root, { actions, model, onInsets } = {}) {
   }
 
   let lastLayout = null;
+  let lastShort = false;
 
   function render(state) {
     if (!state) return;
     S = state;
-    if (state.layout !== lastLayout) {
+    if (state.layout !== lastLayout || !!state.short !== lastShort) {
       lastLayout = state.layout;
+      lastShort = !!state.short;
       root.dataset.layout = state.layout;
       measureChrome();
-      sheet.enable(state.layout === 'mobile');
+      sheet.enable(state.layout === 'mobile' && !state.short);
       placeToasts();
       snapCtx = null; // re-snaps for the new layout
     }
+    // (taken away after autoSnap, so leaving the edit mode snaps once, to where the view goes)
+    if (state.mode === 'edit') sheet.setTuckable(true);
+    tuckBtn.hidden = !(sheet.enabled && state.mode === 'edit');
     updateNav(state);
     renderTopbar(state);
     renderNotices(state);
@@ -3740,6 +3775,7 @@ export function createUI(root, { actions, model, onInsets } = {}) {
     show(editorRoot, editing);
     const screen = editing ? { type: 'edit', key: 'edit' } : renderView(state);
     autoSnap(state, screen);
+    if (state.mode !== 'edit') sheet.setTuckable(false);
     reportInsets();
     syncHistory();
   }

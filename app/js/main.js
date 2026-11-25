@@ -6,6 +6,9 @@ import { createStore } from './store.js';
 
 const ROOM_PREF_KEY = 'shimai.roomId';
 const DESKTOP_QUERY = '(min-width: 900px)';
+// 横向きのスマホ (design 2026-11-25 A): short and wide, a phone keeps the phone's ways (touch sizes, dialogs, the
+// keyboard) but its panel stands on the right, as on a PC (ui.js: the sheet off, the insets on the right)
+const SHORT_QUERY = '(orientation: landscape) and (max-height: 540px) and (min-width: 560px) and (pointer: coarse)';
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 const PENDING_TTL = 15000; // a just-created id stays selectable this long before the store delivers it
 const OVERLAY_TTL = 5000;  // an optimistic furniture patch outlives its resolved write at most this long
@@ -117,6 +120,7 @@ const state = {
   picked: null,               // { id, n }: the piece the person picked last through selectFurniture (ui.js autoSnap)
   query: '',
   layout: 'mobile',
+  short: false,               // a phone on its side (SHORT_QUERY): the PC's layout, narrower
   theme: 'light',
   cameraPreset: 'perspective',
   // Derived on every change (read-only):
@@ -613,6 +617,10 @@ function syncDom() {
   const d = appEl.dataset;
   if (d.mode !== state.mode) d.mode = state.mode;
   if (d.layout !== state.layout) d.layout = state.layout;
+  if (state.short !== ('short' in d)) {
+    if (state.short) d.short = '';
+    else delete d.short;
+  }
   const ready = String(state.ready);
   if (d.ready !== ready) d.ready = ready;
   if (d.scene !== state.sceneStatus) d.scene = state.sceneStatus;
@@ -2311,6 +2319,13 @@ function pushPart(p) {
 
 // ---------------------------------------------------------------------------------- environment
 
+function detectShort() {
+  const mq = matchMediaSafe(SHORT_QUERY);
+  if (mq) return mq.matches;
+  const w = globalThis.innerWidth ?? 0, h = globalThis.innerHeight ?? 0;
+  return w > h && h <= 540 && w >= 560;
+}
+
 function detectLayout() {
   const mq = matchMediaSafe(DESKTOP_QUERY);
   if (mq) return mq.matches ? 'desktop' : 'mobile';
@@ -2326,8 +2341,10 @@ function detectTheme() {
 function watchEnvironment() {
   const relayout = () => {
     const layout = detectLayout();
-    if (layout !== state.layout) {
+    const short = detectShort();
+    if (layout !== state.layout || short !== state.short) {
       state.layout = layout;
+      state.short = short;
       refresh();
     }
   };
@@ -2339,6 +2356,7 @@ function watchEnvironment() {
     }
   };
   onMediaChange(matchMediaSafe(DESKTOP_QUERY), relayout);
+  onMediaChange(matchMediaSafe(SHORT_QUERY), relayout);
   globalThis.addEventListener?.('resize', relayout);
   onMediaChange(matchMediaSafe(DARK_QUERY), retheme);
   if (typeof MutationObserver === 'function') {
@@ -2452,6 +2470,7 @@ function boot() {
   appEl = document.getElementById('app') ?? document.body;
   if (!document.documentElement.lang) document.documentElement.lang = 'ja';
   state.layout = detectLayout();
+  state.short = detectShort();
   state.theme = detectTheme();
   watchEnvironment();
   syncDom();
