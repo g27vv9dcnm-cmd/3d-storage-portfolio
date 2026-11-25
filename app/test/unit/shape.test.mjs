@@ -67,7 +67,7 @@ const movesOf = (r) => r.moves.map(({ f, ...p }) => [f.id, p]);
 
 test('model.js re-exports the outline geometry of js/roomshape.js', () => {
   for (const [name, value] of Object.entries(shape)) assert.equal(m[name], value, name);
-  assert.equal(Object.keys(shape).length, 28);
+  assert.equal(Object.keys(shape).length, 32); // 28 + moveWall, wallReach (2026-11-11) + pushWall, cutCorner (2026-11-15)
 });
 
 test('fitsAt: the turned footprint inside the outline; a room without one as today', () => {
@@ -215,7 +215,7 @@ test('a wall piece turned off the right angles keeps to its own line (a copy on 
 
 test('every preset finds a place in L, T and C', () => {
   const wallAt = { L: { x: 0, z: -127.25 }, T: { x: -45, z: -127.25 }, C: { x: 0, z: -127.25 } };
-  assert.equal(m.PRESET_KEYS.length, 88);
+  assert.equal(m.PRESET_KEYS.length, 93);   // + ハンガーラックの形 (design 2026-11-18)
   assert.deepEqual(m.PRESET_KEYS.slice(0, 68), OLD68);
   for (const name of ['L', 'T', 'C']) {
     for (const key of m.PRESET_KEYS) {

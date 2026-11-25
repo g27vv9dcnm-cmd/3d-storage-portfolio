@@ -427,3 +427,32 @@ test('retypedOpening: another kind of the same group', () => {
   assert.equal(model.retypedOpening(door(), 'window'), null);
   assert.equal(model.retypedOpening(door(), 'gate'), null);
 });
+
+test('resizedOpening: one edge pulled, the other stays, stopped at the limits (2026-11-19 §3)', () => {
+  // back wall 360 long, H 240; the door at 100..180, a window at 250..320 on the same wall
+  const r = room({ openings: [door(), win({ wall: 'back', offset: 250, width: 70, height: 90, sill: 100 })] });
+  const get = (edge, at, id = 'o00001') => model.resizedOpening(r, id, edge, at);
+  let res = get('right', 200);
+  assert.deepEqual([res.opening.offset, res.opening.width, res.stopped], [100, 100, false]);
+  res = get('left', 60);
+  assert.deepEqual([res.opening.offset, res.opening.width], [60, 120]);
+  // into the window: 5 cm before it; past the wall's start: 5 cm from it
+  res = get('right', 300);
+  assert.deepEqual([res.opening.width, res.stopped], [145, true]);
+  res = get('left', -50);
+  assert.deepEqual([res.opening.offset, res.opening.width, res.stopped], [5, 175, true]);
+  // the top: to the ceiling at most; down: the smallest height
+  assert.deepEqual([get('top', 400).opening.height, get('top', 400).stopped], [240, true]);
+  assert.equal(get('top', 0).opening.height, L.heightMin);
+  // narrower than the smallest: stops there
+  assert.equal(get('right', 0).opening.width, L.widthMin);
+  // a door has no bottom edge; a window's bottom keeps its top
+  assert.equal(get('bottom', 50), null);
+  res = get('bottom', 40, 'o00002');
+  assert.deepEqual([res.opening.sill, res.opening.height], [40, 150]);
+  res = get('bottom', -20, 'o00002');
+  assert.deepEqual([res.opening.sill, res.opening.height, res.stopped], [0, 190, true]);
+  assert.equal(get('left', 0, 'nope'), null);
+  // what it gives passes the check of an edit
+  assert.equal(model.openingProblem(r, get('left', -50).opening), null);
+});

@@ -19,7 +19,7 @@ test('constants follow SPEC §4', () => {
   assert.deepEqual(m.FLOORS, { oak: 'フローリング', tatami: '畳', gray: 'グレーのカーペット' });
   // Catalog order (SPEC §13.2, design 2026-11-05 §1: each new key after its category's old ones); the sizes of the
   // original nine presets are unchanged. Design 2026-11-12 adds 20 after these 68 (presets88).
-  assert.equal(m.PRESET_KEYS.length, 88);
+  assert.equal(m.PRESET_KEYS.length, 93);   // + ハンガーラックの形 (design 2026-11-18)
   assert.deepEqual(m.PRESET_KEYS.slice(0, 68), [
     'flatdesk', 'desk', 'desk2', 'studydesk', 'ldesk', 'rackdesk', 'wagondesk', 'deskwagon', 'dresser',
     'bed', 'chestbed', 'slatbed', 'loftbed', 'liftbed', 'miyabed', 'pipebed', 'bunkbed',
@@ -149,7 +149,9 @@ test('frameMetrics by type, scaled down for tiny pieces', () => {
 
 test('computeCells is exact: cells + carcass fill every row and column', () => {
   // Desks with parts are checked part by part in parts.test.mjs; flatdesk (no parts) still fills like a grid.
-  const all = [...FURNITURE, ...m.PRESET_KEYS.map((k) => m.createFurniture(k))].filter((f) => !f.layout.blocks?.length);
+  // (the コーナーハンガーラック's cells are its L's arms, design 2026-11-18 §2: checked in hangers93.test.mjs)
+  const all = [...FURNITURE, ...m.PRESET_KEYS.map((k) => m.createFurniture(k))]
+    .filter((f) => !f.layout.blocks?.length && !m.cornerArm(f));
   for (const f of all) {
     const fm = m.frameMetrics(f);
     const cells = m.computeCells(f);

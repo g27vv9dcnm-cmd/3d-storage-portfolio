@@ -54,7 +54,9 @@ function checkNesting(f, label) {
     assert.ok(c.x0 >= p.x0 - EPS && c.x1 <= p.x1 + EPS && c.y0 >= p.y0 - EPS && c.y1 <= p.y1 + EPS
       && c.z0 >= p.z0 - EPS && c.z1 <= p.z1 + EPS, `${label}: ${c.label} inside ${p.role}`);
     assert.ok(c.x1 > c.x0 && c.y1 > c.y0 && c.depth > 0, `${label}: ${c.label} has a size`);
-    close(c.z1, p.z1, `${label}: ${c.label} front`);
+    // (a コーナーハンガーラック's back arm ends at the arm's front, design 2026-11-18 §2: hangers93.test.mjs)
+    const arm = m.cornerArm(f);
+    close(c.z1, arm && c.col > 0 ? arm.z1 : p.z1, `${label}: ${c.label} front`);
   }
   for (const p of parts) {
     const pc = cells.filter((c) => c.part === p.key);
@@ -336,7 +338,7 @@ test('preset catalog: 68 presets with the metadata of SPEC §13.2 and the design
     randoseru: ['ランドセルラック', 'ランドセルラック', 'living', 'box', [46, 28.7, 76.3], '#93785f', '上にランドセル・教科書の棚'],
     toyrack: ['おもちゃ収納', 'おもちゃ収納', 'living', 'box', [99, 44, 56], '#f2f1ec', 'ボックスを引き出す3列'],
   };
-  assert.equal(m.PRESET_KEYS.length, 88);
+  assert.equal(m.PRESET_KEYS.length, 93);   // + ハンガーラックの形 (design 2026-11-18)
   assert.deepEqual(m.PRESET_KEYS.slice(0, 68), OLD68);
   assert.deepEqual(OLD68, Object.keys(table), 'catalog order');
   const categoryKeys = m.CATEGORIES.map((c) => c.key);
@@ -549,7 +551,7 @@ test('searchPresets: label > keyword > category > note, catalog order on ties', 
   assert.deepEqual(m.searchPresets('   '), [...m.PRESET_KEYS]);
   assert.deepEqual(m.searchPresets(null), [...m.PRESET_KEYS]);
   m.searchPresets('').pop();
-  assert.equal(m.searchPresets('').length, 88, 'a fresh list each time');
+  assert.equal(m.searchPresets('').length, 93, 'a fresh list each time');
   assert.deepEqual(m.searchPresets('').slice(0, 68), OLD68);
   // The pins of older words read the 68 older keys of a result (design 2026-11-12 §2.6: a round-3 preset may match
   // an older word; the older ones keep their order). presets88 pins whole results.

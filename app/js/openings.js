@@ -6,6 +6,8 @@
 // (design 2026-11-15 §2: SWING_KINDS, SIDE_KINDS); a window may keep `open` ('slide' | 'casement' | 'fixed', §3).
 // Pure data helpers: no DOM, no THREE (js/model.js re-exports all of it). No function changes what it is given.
 import { roomOutline, wallsOf, SHAPE_LIMITS } from './roomshape.js';
+// (model.js passes this module on; the two only call each other's functions, never at load)
+import { ceilingAt, shapedCeiling, roomDrops, polyMeetsBox, slopesAfterReshape, dropsAfterReshape } from './model.js';
 
 const freeze = (o) => Object.freeze(o);
 const has = (obj, key) => obj != null && Object.prototype.hasOwnProperty.call(obj, key);
@@ -108,6 +110,25 @@ export function normalizeOpenings(raw) {
 
 const heightOf = (room) => (finite(room?.height) ? room.height : 240);
 
+// The ceiling over the openings of a room: its height, or under sloped ceilings (design 2026-11-11, joined
+// 2026-11-18) the least height over a stretch s0…s1 of wall w's line (the ceiling there is the least of planes that
+// rise into the room, so along a straight stretch it is lowest at one of its ends).
+// A 下がり天井 box (design 2026-11-18) that reaches the wall over the stretch lowers it to the box's underside.
+function ceilOf(room) {
+  const H = heightOf(room);
+  if (!shapedCeiling(room)) return H;
+  const drops = roomDrops(room);
+  return (w, s0, s1) => {
+    let c = Math.min(H, ceilingAt(room, w.a.x + s0 * w.ux, w.a.z + s0 * w.uz), ceilingAt(room, w.a.x + s1 * w.ux, w.a.z + s1 * w.uz));
+    if (drops.length) {
+      const at = (s, d) => ({ x: w.a.x + s * w.ux + d * w.nx, z: w.a.z + s * w.uz + d * w.nz });
+      const strip = [at(s0, -1), at(s1, -1), at(s1, 1), at(s0, 1)];
+      for (const d of drops) if (polyMeetsBox(strip, d, 0)) c = Math.min(c, d.low);
+    }
+    return c;
+  };
+}
+
 // Where opening o (tidied) stands on wall w of a room H high among the ones placed before it, or null when it cannot:
 // slid along the wall to where it fits (edge), cut by the ceiling (clipped; less than heightMin left: none), and clear
 // of the earlier ones (gap).
@@ -117,7 +138,7 @@ function place(o, w, H, before) {
   const s0 = clamp(o.offset, L.edge, Math.max(L.edge, w.length - L.edge - o.width));
   const s1 = s0 + o.width;
   const y0 = o.sill;
-  const y1 = Math.min(o.sill + o.height, H);
+  const y1 = Math.min(o.sill + o.height, typeof H === 'function' ? H(w, s0, s1) : H);
   if (y1 - y0 + EPS < L.heightMin) return null;
   if (before.some((p) => p.index === w.index && s0 < p.s1 + L.gap - EPS && p.s0 < s1 + L.gap - EPS)) return null;
   const at = (s) => ({ x: round6(w.a.x + s * w.ux), z: round6(w.a.z + s * w.uz) });
@@ -163,7 +184,7 @@ function kept(list, walls, H) {
 export function placedOpenings(room, outline = roomOutline(room)) {
   const list = normalizeOpenings(room?.openings);
   if (!list.length) return [];
-  return standing(list, wallsOf(outline), heightOf(room));
+  return standing(list, wallsOf(outline), ceilOf(room));
 }
 
 const dataOf = (p) => {
@@ -179,7 +200,7 @@ const dataOf = (p) => {
 export function storedOpenings(room) {
   const list = normalizeOpenings(room?.openings);
   if (!list.length) return [];
-  return kept(list, wallsOf(roomOutline(room)), heightOf(room)).map(dataOf);
+  return kept(list, wallsOf(roomOutline(room)), ceilOf(room)).map(dataOf);
 }
 
 // What a ceiling `height` cm high does to the room's doors and windows: how many it cuts (shown up to it) and how
@@ -245,8 +266,13 @@ export function fitOpening(room, wallId, kind, { rand } = {}) {
     if (widest && widest[1] - widest[0] + EPS >= L.widthMin) spot = { offset: widest[0], width: widest[1] - widest[0] };
   }
   if (!spot) return { error: M.noSpace };
+  // under a sloped ceiling: lower, then shorter, to stay under the ceiling over its spot
+  const ceil = ceilOf(room);
+  const over = typeof ceil === 'function' ? ceil(w, spot.offset, spot.offset + spot.width) : H;
+  const h2 = Math.min(height, over), s2 = isDoor(kind) ? 0 : Math.max(0, Math.min(sill, over - h2));
+  if (h2 + EPS < L.heightMin) return { error: M.ceiling };
   const opening = tidy({ id: newOpeningId(normalizeOpenings(room?.openings), rand), kind, wall: wallId,
-    offset: spot.offset, width: spot.width, height, sill, swing: 'in', hinge: 'left' });
+    offset: spot.offset, width: spot.width, height: h2, sill: s2, swing: 'in', hinge: 'left' });
   return { opening };
 }
 
@@ -267,7 +293,9 @@ export function openingProblem(room, o) {
   if (!finite(sill) || sill < 0) return M.sill;
   const prev = normalizeOpenings(room?.openings).find((x) => x.id === o.id);
   const top = sill + o.height;
-  if (top > heightOf(room) + EPS && !(prev && top <= prev.sill + prev.height + EPS)) return isDoor(o.kind) ? M.ceilingDoor : M.ceiling;
+  const ceil = ceilOf(room);
+  const over = typeof ceil === 'function' && finite(o.offset) ? ceil(w, o.offset, o.offset + o.width) : heightOf(room);
+  if (top > over + EPS && !(prev && top <= prev.sill + prev.height + EPS)) return isDoor(o.kind) ? M.ceilingDoor : M.ceiling;
   if (!finite(o.offset) || o.offset < L.edge - EPS || o.offset + o.width > w.length - L.edge + EPS) return M.outside;
   const others = placedOpenings(room).filter((p) => p.id !== o.id);
   if (others.some((p) => p.index === w.index && o.offset < p.s1 + L.gap - EPS && p.s0 < o.offset + o.width + L.gap - EPS)) return M.overlap;
@@ -285,8 +313,9 @@ export function reshapeOpenings(room, outline) {
   const before = wallsOf(roomOutline(room));
   const after = wallsOf(outline);
   const H = heightOf(room);
-  const now = kept(raw, before, H);
-  const shownNow = new Set(standing(raw, before, H).map((p) => p.id));
+  const C = ceilOf(room);
+  const now = kept(raw, before, C);
+  const shownNow = new Set(standing(raw, before, C).map((p) => p.id));
   const stored = now.map(dataOf);
   const moved = stored.map((o) => {
     const old = before.find((w) => w.id === o.wall);
@@ -306,7 +335,9 @@ export function reshapeOpenings(room, outline) {
     }
     return o;
   });
-  const out = kept(moved, after, H).map(dataOf);
+  // checked under the ceiling the new shape will have (its slopes and boxes as they follow the shape)
+  const ceilAfter = ceilOf({ ...room, outline, slopes: slopesAfterReshape(room, outline), drops: dropsAfterReshape(room, outline) });
+  const out = kept(moved, after, ceilAfter).map(dataOf);
   const there = new Set(out.map((o) => o.id));
   const removed = stored.filter((o) => shownNow.has(o.id) && !there.has(o.id));
   return { openings: out, removed, changed: JSON.stringify(out) !== JSON.stringify(raw) };
@@ -480,4 +511,77 @@ export function openingSummary(room) {
   const doors = placed.filter((p) => isDoor(p.kind)).length;
   const windows = placed.length - doors;
   return [doors ? `ドア${doors}` : '', windows ? `窓${windows}` : ''].filter(Boolean).join('・');
+}
+
+// Opening `id` of the room moved toward `to` ({ offset?, sill? }, cm; a door keeps its sill): along the wall first,
+// then up or down, each as far as it goes without a problem (openingProblem), 1 cm at a time from where it stands
+// (design 2026-11-18 §2: it stops at the wall's end, the next door or window, the floor and the ceiling). → the
+// opening as data (as stored, at the new place) and whether it stopped short (`stopped`), or null when it is not
+// there.
+export function slidOpening(room, id, to = {}) {
+  const cur = normalizeOpenings(room?.openings).find((o) => o.id === id);
+  if (!cur) return null;
+  const at = storedOpenings(room).find((o) => o.id === id) ?? cur;
+  let o = { ...at };
+  let stopped = false;
+  const go = (key, target) => {
+    if (!finite(target)) return;
+    target = Math.round(target);
+    if (target === o[key]) return;
+    const step = target > o[key] ? 1 : -1;
+    // where it stands may be off the whole cm (data from elsewhere): the first step lands on one
+    let v = step > 0 ? Math.floor(o[key] + EPS) : Math.ceil(o[key] - EPS);
+    for (let n = 0; n < 2000 && v !== target; n++) {
+      const next = v + step;
+      if (openingProblem(room, { ...o, [key]: next })) {
+        stopped = true;
+        break;
+      }
+      v = next;
+    }
+    if (v !== o[key] && !openingProblem(room, { ...o, [key]: v })) o = { ...o, [key]: v };
+  };
+  go('offset', to.offset);
+  if (!isDoor(o.kind)) go('sill', to.sill);
+  return { opening: o, stopped };
+}
+
+// Door or window `id` with one edge pulled toward `target` (cm; design 2026-11-19 §3): 'left' (its distance from the
+// wall's start; the right edge stays), 'right' (its right edge's distance; the left stays), 'top' (its top's height
+// above the floor; the bottom stays), 'bottom' (a window's sill; its top stays). It goes as far as it can without a
+// problem (openingProblem), 1 cm at a time from where it stands, so it stops at the smallest and largest size, the
+// wall's end, the next door or window, the floor and the ceiling. → { opening (as stored, the new size), stopped }, or
+// null when it is not there (or a door's bottom is asked for).
+export function resizedOpening(room, id, edge, target) {
+  const cur = normalizeOpenings(room?.openings).find((o) => o.id === id);
+  if (!cur || (edge === 'bottom' && isDoor(cur.kind))) return null;
+  const at = storedOpenings(room).find((o) => o.id === id) ?? cur;
+  const right = at.offset + at.width, top = at.sill + at.height;
+  const shape = {
+    left: [at.offset, (v) => ({ offset: v, width: round6(right - v) })],
+    right: [right, (v) => ({ width: round6(v - at.offset) })],
+    top: [top, (v) => ({ height: round6(v - at.sill) })],
+    bottom: [at.sill, (v) => ({ sill: v, height: round6(top - v) })],
+  }[edge];
+  if (!shape) return null;
+  let o = { ...at };
+  let stopped = false;
+  if (finite(target)) {
+    const [from, make] = shape;
+    target = Math.round(target);
+    const step = target > from ? 1 : -1;
+    let v = step > 0 ? Math.floor(from + EPS) : Math.ceil(from - EPS);
+    let best = null;
+    for (let n = 0; n < 2000 && v !== target; n++) {
+      const next = v + step;
+      if (openingProblem(room, { ...at, ...make(next) })) {
+        stopped = true;
+        break;
+      }
+      v = next;
+      best = v;
+    }
+    if (best != null && Math.abs(best - from) > EPS) o = { ...at, ...make(best) };
+  }
+  return { opening: o, stopped };
 }

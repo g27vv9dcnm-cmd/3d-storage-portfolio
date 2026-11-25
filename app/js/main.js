@@ -40,6 +40,8 @@ const MSG = {
   openingMissing: 'このドア・窓は見つかりませんでした。ほかの画面で削除された可能性があります。',
   pieceTooBig: (room) => `部屋（横幅${model.formatCm(room.width)}cm・奥行き${model.formatCm(room.depth)}cm）に収まらない大きさです。`,
   pieceTooBigShape: 'この部屋の形に収まらない大きさです。',
+  pieceTooTall: '天井に届く高さです。',
+  pieceBlocked: '端か、となりの物に当たります。',
   turnTooBig: 'この向きにすると部屋に収まりません。',
   noSpaceOnTop: (s) => `「${s}」の上に空いている場所がないため、載せられません。`,
   turnTooBigTop: (s) => `この向きにすると「${s}」の天板からはみ出します。`,
@@ -48,6 +50,10 @@ const MSG = {
   turnTooBigCell: (s, c) => `この向きにすると「${s}」の「${c}」に入りません。`,
   outOfCell: (names, s) => `${names}は「${s}」の中に入らなくなったため、床に出しました。`,
   ceilingToFloor: (names) => `天井が低くなったため、${names}を床に下ろしました。`,
+  // After 天井を斜めに: the pieces whose top is above the sloped ceiling over them (told, never moved).
+  ceilingHit: (pieces) => `${firstOf(pieces)}が斜めの天井にぶつかっています。`,
+  dropHit: (pieces) => `${firstOf(pieces)}が下がり天井にぶつかっています。`,
+  slopeTwice: '1つの壁に斜めの天井は1つまでです',
   // A piece hanging on a wall (or resting on nothing above the floor), lowered under a lower ceiling; with boxes taken
   // down from a top by the same ceiling, one sentence says both.
   ceilingLowered: (pieces) => `天井が低くなったため、${firstOf(pieces)}を下げました。`,
@@ -92,6 +98,7 @@ const STOP_CAUSES = new Map([
 
 const state = {
   ready: false,
+  roomHistory: { undo: 0, redo: 0 }, // 戻す・やり直す of the room shown: the steps there are
   storeKind: 'db',            // 'db' | 'local'
   storePersistent: true,      // false: local mode without working localStorage (lost on reload)
   canWrite: true,
@@ -106,6 +113,7 @@ const state = {
   roomId: null,
   mode: 'view',
   selection: EMPTY_SELECTION,
+  openingPick: null,          // the door or window picked in the edit mode (actions.markOpening)
   picked: null,               // { id, n }: the piece the person picked last through selectFurniture (ui.js autoSnap)
   query: '',
   layout: 'mobile',
@@ -222,6 +230,7 @@ const findTemplate = (id) => (id ? state.templates.find((t) => t.id === id) ?? n
 // come after the write is done. So the actions that write them (addOpening, updateOpening, removeOpening, and
 // updateRoom and setRoomShape, which move them) take turns per room (roomTurn), read the room with what this page
 // wrote last while `state` has not moved since (draftRoom) and write through writeRoom, which notes it.
+const histories = new Map(); // room id → { undo: [step], redo: [step] } (戻す・やり直す, below the actions)
 const roomTails = new Map(); // room id → the end of its last turn
 const roomDrafts = new Map(); // room id → { seen: the room in `state` when the write was done (JSON), room: with the write }
 function roomTurn(id, run) {
@@ -241,7 +250,10 @@ function draftRoom(id) {
 async function writeRoom(id, room, patch) {
   await store.updateRoom(id, patch);
   const now = findRoom(id);
-  if (now) roomDrafts.set(id, { seen: JSON.stringify(now), room: { ...room, ...patch } });
+  // (a field written as null is none, as the store keeps it: 戻す writes back the fields a room had not)
+  const draft = { ...room, ...patch };
+  for (const [k, v] of Object.entries(patch)) if (v === null) delete draft[k];
+  if (now) roomDrafts.set(id, { seen: JSON.stringify(now), room: draft });
   else roomDrafts.delete(id);
 }
 
@@ -287,7 +299,13 @@ const flushing = new Set();
 let overlayVersion = 0;
 // Sizes being stepped with − / + (design 2026-11-15 §1): shown over the overlay, never written (the editor saves
 // them through updateFurniture once the steps stop, then drops them).
-const previews = new Map();      // furnitureId → { width?, depth?, height? }
+const previews = new Map();      // furnitureId → { width?, depth?, height?, x?, z? }
+// A door or window being moved (design 2026-11-18 §2): roomId → { id, patch: { offset, sill } }, shown over the room,
+// never written (the mover saves it through updateOpening when it lets go).
+const openingPreviews = new Map();
+// what a door or window moved or resized in 3D changes (design 2026-11-18 §2, 2026-11-19 §3)
+const OPENING_KEYS = ['offset', 'sill', 'width', 'height'];
+let grabRoomId = null; // the room a door or window was grabbed in (sceneCallbacks.onGrabStart)
 
 function writeFurniture(id, patch) {
   const frozen = model.deepFreeze(JSON.parse(JSON.stringify(patch)));
@@ -475,6 +493,16 @@ function derive() {
   state.items = storeData.items;
   state.templates = storeData.templates ?? [];
   state.room = findRoom(state.roomId);
+  {
+    const h = histories.get(state.roomId);
+    const undo = h?.undo.length ?? 0;
+    const redo = h?.redo.length ?? 0;
+    if (state.roomHistory?.undo !== undo || state.roomHistory?.redo !== redo) state.roomHistory = { undo, redo };
+  }
+  const opv = state.room ? openingPreviews.get(state.room.id) : null;
+  if (opv && Array.isArray(state.room.openings)) {
+    state.room = Object.freeze({ ...state.room, openings: state.room.openings.map((o) => (o?.id === opv.id ? { ...o, ...opv.patch } : o)) });
+  }
 
   if (memo.byIdSource !== state.furniture) {
     memo.byIdSource = state.furniture;
@@ -616,6 +644,7 @@ function syncScene() {
   push('room', state.room, 'setRoom');
   push('furniture', state.roomFurniture, 'setFurniture');
   push('mode', state.mode, 'setMode');
+  push('openingPick', state.mode === 'edit' ? state.openingPick : null, 'setOpeningPick');
   push('preset', state.cameraPreset, 'setCameraPreset');
   const hitsKey = state.searchHits.map((h) => `${h.furnitureId}/${h.cellId}`).join('|');
   if (pushed.hitsKey !== hitsKey) {
@@ -725,7 +754,12 @@ function fitName(base, names) {
 // New furniture data for addFurniture: a preset key, or { template: id } (マイ家具) with fresh cell ids and a name
 // no other piece in the room has.
 function newPiece(type, room) {
-  if (!type || typeof type !== 'object') return model.createFurniture(type, { roomId: room.id });
+  if (!type || typeof type !== 'object') {
+    // a 突っ張りハンガーラック (preset `ceiling: true`, design 2026-11-18 §2) reaches its room's ceiling
+    const tall = model.PRESETS[type]?.ceiling === true && Number.isFinite(+room.height) && +room.height > 0
+      ? { height: Math.min(model.LIMITS.dimMax, Math.max(model.LIMITS.dimMin, +room.height)) } : {};
+    return model.createFurniture(type, { roomId: room.id, ...tall });
+  }
   const t = findTemplate(type.template);
   if (!t) throw fail('not_found', MSG.templateMissing);
   const f = model.furnitureFromTemplate(t, { roomId: room.id });
@@ -1083,6 +1117,7 @@ const actions = {
       return;
     }
     state.mode = mode;
+    if (mode !== 'edit') state.openingPick = null;
     if (mode === 'edit') {
       state.query = '';
       state.selection = { furnitureId: state.selection.furnitureId, cellId: null, itemId: null };
@@ -1203,12 +1238,23 @@ const actions = {
     if (!room) throw fail('not_found', MSG.roomMissing);
     const clean = cleanPatch(patch);
     delete clean.outline; // saved only through setRoomShape
+    delete clean.slopes; // saved only through setRoomSlopes
+    delete clean.cornerHeights; // …setRoomCornerHeight
+    delete clean.drops; // …and setRoomDrops
     if (typeof clean.name === 'string') clean.name = clean.name.trim();
     // A room with an outline takes its width and depth from it: they change with its shape (形を直す), nothing else.
     if (model.isShaped(room) && ['width', 'depth'].some((k) => k in clean && !deepEqual(clean[k], room[k]))) {
       throw invalid([MSG.sizeInShape]);
     }
     delete clean.openings; // saved only through addOpening, updateOpening, removeOpening and with a new size or shape
+    // 下がり天井 follow a new width and depth as they follow a new shape: cut to the new walls, those left outside gone
+    if (!model.isShaped(room) && Array.isArray(room.drops) && ['width', 'depth'].some((k) => k in clean && !deepEqual(clean[k], room[k]))) {
+      const w = 'width' in clean ? clean.width : room.width, d = 'depth' in clean ? clean.depth : room.depth;
+      if ([w, d].every((v) => Number.isFinite(+v) && +v > 0)) {
+        const drops = model.dropsAfterReshape(room, model.rectOutline(+w, +d));
+        if (!deepEqual(model.normalizeDrops(room.drops) ?? [], drops)) clean.drops = drops;
+      }
+    }
     const next = { ...room, ...clean };
     const errors = model.validateRoom(next);
     if (errors.length) throw invalid(errors);
@@ -1278,10 +1324,20 @@ const actions = {
     const same = model.isShaped(room) ? deepEqual(room.outline, corners) : model.sameShape(corners, model.roomOutline(room));
     // The doors and windows go along (design 2026-11-12 §3), in the same write: kept where their wall's line still
     // is, else at their distance on the wall of their id; one that fits nowhere is left out (the editor asks first).
+    // Sloped ceilings go along (design 2026-11-11 §2): kept on walls still there, taken by a wall split from a sloped
+    // one, dropped with a wall that is gone or whose line now runs through the room.
     const moved = same ? null : model.reshapeOpenings(room, corners);
     if (!same) {
-      await writeRoom(roomId, room, { outline: corners, width: next.width, depth: next.depth,
-        ...(moved.changed ? { openings: moved.openings } : {}) });
+      const write = { outline: corners, width: next.width, depth: next.depth, ...(moved.changed ? { openings: moved.openings } : {}) };
+      if (Array.isArray(next.slopes) && !deepEqual(model.normalizeSlopes(room.slopes, model.roomOutline(room)) ?? [], next.slopes)) {
+        write.slopes = next.slopes;
+      }
+      if (Array.isArray(next.drops) && !deepEqual(model.normalizeDrops(room.drops) ?? [], next.drops)) write.drops = next.drops;
+      if (Array.isArray(next.cornerHeights)
+        && !deepEqual(model.normalizeCornerHeights(room.cornerHeights, model.roomOutline(room)) ?? [], next.cornerHeights)) {
+        write.cornerHeights = next.cornerHeights;
+      }
+      await writeRoom(roomId, room, write);
     }
     // The pieces as they are once the room is written: one moved meanwhile (on this page or another) is not put back.
     const moving = same ? moves : model.reshapeRoom(room, corners, state.furniture).moves;
@@ -1338,6 +1394,94 @@ const actions = {
     const list = model.storedOpenings(room);
     if (!list.some((o) => o.id === id)) throw fail('not_found', MSG.openingMissing);
     await writeRoom(roomId, room, { openings: list.filter((o) => o.id !== id) });
+  },
+
+  // 天井を斜めに (design 2026-11-11 §2–§3): the room's sloped ceilings, all at once ([] or null: a flat ceiling), each
+  // { wall, low, run } on a wall of its outline. One a wall cannot carry, out of range, or a second on a wall is refused;
+  // the slopes it has already write nothing. Saved in the outline's order. The pieces then above the ceiling over them
+  // are told (they stay where they are: a slope moves nothing).
+  async setRoomSlopes(roomId, slopes) {
+    requireWritable();
+    const room = draftRoom(roomId);
+    if (!room) throw fail('not_found', MSG.roomMissing);
+    if (slopes != null && !Array.isArray(slopes)) throw invalid([MSG.generic]);
+    const num = (v) => (typeof v === 'string' ? (v.trim() === '' ? NaN : Number(v)) : v);
+    const list = (slopes ?? []).map((v) => ({ wall: String(v?.wall ?? ''), low: round6(num(v?.low)), run: round6(num(v?.run)) }));
+    const walls = new Set();
+    for (const v of list) {
+      if (walls.has(v.wall)) throw invalid([MSG.slopeTwice]);
+      walls.add(v.wall);
+      const problem = model.slopeProblem(room, v);
+      if (problem) throw invalid([problem]);
+    }
+    const outline = model.roomOutline(room);
+    const next = model.normalizeSlopes(list, outline) ?? [];
+    if (deepEqual(model.normalizeSlopes(room.slopes, outline) ?? [], next)) return;
+    await writeRoom(roomId, room, { slopes: next });
+    const hits = model.ceilingHits({ ...room, slopes: next }, state.furniture);
+    if (hits.length) notify(MSG.ceilingHit(hits), 'info');
+  },
+
+  // 角の高さ (design 2026-11-20): corner `cornerId` of the room lowered to `height` cm, or as high as the ceiling (null,
+  // or the room's height or more); the other corners' stay. The pieces then above the ceiling are told.
+  async setRoomCornerHeight(roomId, cornerId, height) {
+    requireWritable();
+    const room = draftRoom(roomId);
+    if (!room) throw fail('not_found', MSG.roomMissing);
+    const outline = model.roomOutline(room);
+    const num = typeof height === 'string' ? (height.trim() === '' ? NaN : Number(height)) : height;
+    const flat = cornerId == null || height == null || (Number.isFinite(num) && num >= Number(room.height));
+    if (!flat) {
+      const problem = model.cornerHeightProblem(room, String(cornerId), num);
+      if (problem) throw invalid([problem]);
+    }
+    // no corner: every corner as high as the ceiling (天井を水平に)
+    const others = cornerId == null ? [] : (model.normalizeCornerHeights(room.cornerHeights, outline) ?? []).filter((v) => v.corner !== cornerId);
+    const next = model.normalizeCornerHeights(flat ? others : [...others, { corner: String(cornerId), height: round6(num) }], outline) ?? [];
+    if (deepEqual(model.normalizeCornerHeights(room.cornerHeights, outline) ?? [], next)) return;
+    await writeRoom(roomId, room, { cornerHeights: next });
+    const hits = model.ceilingHits({ ...room, cornerHeights: next }, state.furniture);
+    if (hits.length) notify(MSG.ceilingHit(hits), 'info');
+  },
+
+  // 下がり天井 (design 2026-11-18): the room's boxes hanging from the ceiling, all at once ([] or null: none), each
+  // { id, x, z, width, depth, low }. One out of range or outside the room is refused; the boxes it has already write
+  // nothing. The pieces then above the ceiling are told (they stay where they are).
+  async setRoomDrops(roomId, drops) {
+    requireWritable();
+    const room = draftRoom(roomId);
+    if (!room) throw fail('not_found', MSG.roomMissing);
+    // a function gets the boxes as saved now (after the edits before it in the queue) and gives the new list, so two
+    // quick edits never undo each other
+    if (typeof drops === 'function') drops = drops((model.normalizeDrops(room.drops) ?? []).map((d) => ({ ...d })));
+    if (drops != null && !Array.isArray(drops)) throw invalid([MSG.generic]);
+    const num = (v) => (typeof v === 'string' ? (v.trim() === '' ? NaN : Number(v)) : v);
+    const list = (drops ?? []).map((d) => ({ id: String(d?.id ?? ''), x: round6(num(d?.x)), z: round6(num(d?.z)),
+      width: round6(num(d?.width)), depth: round6(num(d?.depth)), low: round6(num(d?.low)) }));
+    if (list.length > model.DROP_LIMITS.max) throw invalid([`下がり天井は${model.DROP_LIMITS.max}個までです`]);
+    const ids = new Set();
+    const was = new Map((model.normalizeDrops(room.drops) ?? []).map((d) => [d.id, JSON.stringify(d)]));
+    for (const d of list) {
+      if (ids.has(d.id)) throw invalid([MSG.generic]);
+      ids.add(d.id);
+      // a new or changed box must lie wholly inside the room; one kept as it is may stick out (after a new shape)
+      const problem = model.dropProblem(room, d, { strict: was.get(d.id) !== JSON.stringify(d) });
+      if (problem) throw invalid([problem]);
+    }
+    const next = model.normalizeDrops(list) ?? [];
+    if (deepEqual(model.normalizeDrops(room.drops) ?? [], next)) return;
+    await writeRoom(roomId, room, { drops: next });
+    const hits = model.ceilingHits({ ...room, drops: next }, state.furniture);
+    if (hits.length) notify(MSG.dropHit(hits), 'info');
+  },
+
+  // One wall's sloped ceiling ({ low, run }), or none (null); the other walls' stay.
+  async setRoomSlope(roomId, wallId, slope) {
+    requireWritable();
+    const room = findRoom(roomId);
+    if (!room) throw fail('not_found', MSG.roomMissing);
+    const others = (model.normalizeSlopes(room.slopes, model.roomOutline(room)) ?? []).filter((v) => v.wall !== wallId);
+    return actions.setRoomSlopes(roomId, slope ? [...others, { ...slope, wall: wallId }] : others);
   },
 
   async deleteRoom(id) {
@@ -1437,7 +1581,7 @@ const actions = {
   // A size shown while it is stepped (width, depth, height; null drops it). Nothing is written.
   previewFurniture(id, patch = null) {
     const clean = {};
-    for (const k of ['width', 'depth', 'height']) if (Number.isFinite(patch?.[k])) clean[k] = round1(patch[k]);
+    for (const k of ['width', 'depth', 'height', 'x', 'z']) if (Number.isFinite(patch?.[k])) clean[k] = round1(patch[k]);
     const had = previews.has(id);
     if (!Object.keys(clean).length || !findFurniture(id)) {
       if (!had) return;
@@ -1449,6 +1593,87 @@ const actions = {
     }
     overlayVersion += 1;
     refresh();
+  },
+
+  // Whether piece `id` may take `patch` (sizes, and x / z with them: design 2026-11-18 §1) as the editor's size fields
+  // would let it: the first problem in words, or null. A piece on the floor also has to stay where it is put: one the
+  // walls would push aside (it reaches them) is refused, so a handle stops at the wall.
+  resizeProblem(id, patch = {}) {
+    const f = findFurniture(id);
+    if (!f) return MSG.furnitureMissing;
+    const raw = storeData.furniture.find((x) => x.id === id) ?? f;
+    const base = { ...raw, ...(overlay.get(id)?.patch ?? {}) };
+    const next = { ...base, ...patch };
+    const before = new Set(model.validateFurniture(base));
+    const errors = model.validateFurniture(next).filter((e) => !before.has(e));
+    if (errors.length) return errors[0];
+    const room = findRoom(next.roomId);
+    const support = model.supportOf(base, state.furniture);
+    const home = model.cellOf(base, state.furniture);
+    if (support) {
+      const problem = home ? model.cellPlacementProblem(next, support, home, state.furniture)
+        : model.placementProblem(next, support, room, state.furniture);
+      if (problem) return problem;
+      // and it stays where it is put: one the top's or the cell's edge or a piece beside it would push aside (as the
+      // save would) is refused, so a handle stops there
+      const moved = (g) => {
+        const q = home ? spotInCell(g, support, home, g.x, g.z) : spotOnTop(g, support, g.x, g.z);
+        return Math.abs(q.x - g.x) > 0.05 || Math.abs(q.z - g.z) > 0.05;
+      };
+      return moved(next) && !moved(base) ? MSG.pieceBlocked : null;
+    }
+    if (!room) return null;
+    if (!model.fitsRoom(next, room) && model.fitsRoom(base, room)) return model.isShaped(room) ? MSG.pieceTooBigShape : MSG.pieceTooBig(room);
+    const off = (g) => {
+      const p = model.clampToRoom(g, room, g.x, g.z);
+      return Math.abs(p.x - g.x) > 0.05 || Math.abs(p.z - g.z) > 0.05;
+    };
+    if (off(next) && !off(base)) return model.isShaped(room) ? MSG.pieceTooBigShape : MSG.pieceTooBig(room);
+    const top = (Number(next.y) || 0) + next.height;
+    if (Number.isFinite(room.height) && top > room.height + 1e-6 && top > (Number(base.y) || 0) + base.height) return MSG.pieceTooTall;
+    return null;
+  },
+
+  // A door or window shown at `to` ({ offset?, sill? }) while it is moved, as far as it goes there (model.slidOpening),
+  // or with one edge pulled (`to` { edge, at }: model.resizedOpening, design 2026-11-19 §3); null drops it.
+  // → { offset, sill, width, height, stopped } as shown, or null. `only` with null: dropped only while it still shows there.
+  previewOpening(roomId, id, to = null, only = null) {
+    const had = openingPreviews.get(roomId);
+    if (!to) {
+      if (!had) return null;
+      if (only && !(had.id === id && OPENING_KEYS.every((k) => only[k] == null || had.patch[k] === only[k]))) return null;
+      openingPreviews.delete(roomId);
+      refresh();
+      return null;
+    }
+    requireWritable();
+    const room = draftRoom(roomId);
+    // from where it is shown (a long pull walks 1 cm at a time only over the new part of the way)
+    const from = room && had?.id === id && Array.isArray(room.openings)
+      ? { ...room, openings: room.openings.map((o) => (o.id === id ? { ...o, ...had.patch } : o)) } : room;
+    const res = !from ? null : to.edge ? model.resizedOpening(from, id, to.edge, to.at) : model.slidOpening(from, id, to);
+    if (!res) return null;
+    const stored = model.storedOpenings(room).find((o) => o.id === id);
+    const patch = Object.fromEntries(OPENING_KEYS.map((k) => [k, res.opening[k]]));
+    if (stored && OPENING_KEYS.every((k) => stored[k] === patch[k])) {
+      if (had) {
+        openingPreviews.delete(roomId);
+        refresh();
+      }
+    } else if (!(had && had.id === id && deepEqual(had.patch, patch))) {
+      openingPreviews.set(roomId, { id, patch });
+      refresh();
+    }
+    return { ...patch, stopped: res.stopped };
+  },
+
+  // The door or window picked in the shape view (or by a tap in the 3D view), marked in the 3D view and there for the
+  // grab (design 2026-11-18 §2); null lets it go.
+  markOpening(id = null) {
+    const next = id || null;
+    if (state.openingPick === next) return;
+    state.openingPick = next;
+    scheduleRender();
   },
 
   async updateFurniture(id, patch = {}) {
@@ -1808,11 +2033,133 @@ const actions = {
   },
 };
 
-// The actions that write a room's doors and windows, or move them, take turns per room (roomTurn above).
-for (const name of ['updateRoom', 'setRoomShape', 'addOpening', 'updateOpening', 'removeOpening']) {
+// The actions that write a room's doors and windows, or move them, take turns per room (roomTurn above). Each is a
+// step of the room's 戻す・やり直す (recorded below).
+const ROOM_EDITS = ['updateRoom', 'setRoomShape', 'setRoomSlopes', 'setRoomCornerHeight', 'setRoomDrops', 'addOpening', 'updateOpening', 'removeOpening'];
+for (const name of ROOM_EDITS) {
   const run = actions[name];
-  actions[name] = (roomId, ...rest) => roomTurn(roomId, () => run(roomId, ...rest));
+  actions[name] = (roomId, ...rest) => roomTurn(roomId, () => recorded(name, roomId, () => run(roomId, ...rest)));
 }
+
+// 戻す・やり直す (design 2026-11-20): per room, the last HISTORY_MAX room edits on this page, each as the fields of the
+// room it changed (before and after) and the pieces it moved (a new shape or a lower ceiling moves them). A burst of the
+// same edit (a drag's writes, − / + steps) is one step. 戻す writes the before side back, やり直す the after side; a
+// piece moved since (by hand, on this page or another) is left where it is. A new edit drops what could be redone.
+const HISTORY_MAX = 20;
+const HISTORY_MERGE_MS = 700;
+const HISTORY_SKIP = new Set(['id', 'createdAt', 'updatedAt']);
+function historyOf(id) {
+  let h = histories.get(id);
+  if (!h) histories.set(id, (h = { undo: [], redo: [] }));
+  return h;
+}
+const fieldsOf = (rec) => Object.fromEntries(Object.entries(rec ?? {}).filter(([k]) => !HISTORY_SKIP.has(k)));
+// the fields that differ, each side's value (null where a side has none, which the store keeps as none)
+function fieldDiff(a, b) {
+  const before = {};
+  const after = {};
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (deepEqual(a[k], b[k])) continue;
+    before[k] = a[k] === undefined ? null : a[k];
+    after[k] = b[k] === undefined ? null : b[k];
+  }
+  return Object.keys(before).length ? { before, after } : null;
+}
+const piecesOf = (roomId) => new Map(state.furniture.filter((f) => f.roomId === roomId).map((f) => [f.id, fieldsOf(f)]));
+async function recorded(name, roomId, run) {
+  const room0 = fieldsOf(draftRoom(roomId));
+  const pieces0 = piecesOf(roomId);
+  const out = await run();
+  const now = draftRoom(roomId);
+  if (!now) return out;
+  const room = fieldDiff(room0, fieldsOf(now));
+  const pieces = {};
+  for (const [id, after] of piecesOf(roomId)) {
+    const d = pieces0.has(id) ? fieldDiff(pieces0.get(id), after) : null;
+    if (d) pieces[id] = d;
+  }
+  if (!room && !Object.keys(pieces).length) return out;
+  const h = historyOf(roomId);
+  const t = Date.now();
+  const last = h.undo.at(-1);
+  // (天井を水平に and a ceiling template level the corners, then set the slopes: one step)
+  const joins = last && (last.name === name || (last.name === 'setRoomCornerHeight' && name === 'setRoomSlopes'));
+  if (joins && t - last.at < HISTORY_MERGE_MS && !h.redo.length) {
+    // one step: the earliest before, the latest after
+    if (room) last.room = { before: { ...room.before, ...(last.room?.before ?? {}) }, after: { ...(last.room?.after ?? {}), ...room.after } };
+    for (const [id, d] of Object.entries(pieces)) {
+      const was = last.pieces[id];
+      last.pieces[id] = was ? { before: { ...d.before, ...was.before }, after: { ...was.after, ...d.after } } : d;
+    }
+    last.at = t;
+  } else {
+    h.undo.push({ name, at: t, room, pieces });
+    if (h.undo.length > HISTORY_MAX) h.undo.shift();
+  }
+  h.redo.length = 0;
+  refresh();
+  return out;
+}
+// One step back (戻す) or forward (やり直す) in the room's history; false when there is none.
+function stepHistory(roomId, back) {
+  return roomTurn(roomId, async () => {
+    requireWritable();
+    const h = historyOf(roomId);
+    const from = back ? h.undo : h.redo;
+    const step = from.pop();
+    if (!step) return false;
+    const side = back ? 'before' : 'after';
+    const other = back ? 'after' : 'before';
+    let gone = false;
+    try {
+      const room = draftRoom(roomId);
+      if (!room) {
+        gone = true;
+        h.undo.length = 0;
+        h.redo.length = 0;
+        throw fail('not_found', MSG.roomMissing);
+      }
+      if (step.room) {
+        const next = { ...room, ...step.room[side] };
+        for (const [k, v] of Object.entries(step.room[side])) if (v === null) delete next[k];
+        const errors = model.validateRoom(next);
+        if (errors.length) throw invalid(errors);
+        await writeRoom(roomId, room, step.room[side]);
+      }
+      await Promise.all(Object.entries(step.pieces).flatMap(([id, d]) => {
+        const f = findFurniture(id);
+        // only a piece still where this step left it
+        if (!f || f.roomId !== roomId || !Object.keys(d[other]).every((k) => deepEqual(f[k] ?? null, d[other][k]))) return [];
+        return [writeFurniture(id, d[side])];
+      }));
+      // every piece resting on nothing kept inside the room as it is now (one put there since this step, or one this
+      // step could not take back); what rests on or in it goes along
+      const now = draftRoom(roomId);
+      if (now && step.room) {
+        const moves = [];
+        for (const f of state.furniture.filter((x) => x.roomId === roomId && !model.supportOf(x, state.furniture))) {
+          const p = model.clampToRoom(f, now, f.x, f.z);
+          if (p.x !== f.x || p.z !== f.z) moves.push(writeFurniture(f.id, { x: p.x, z: p.z }), ...carryWrites(f, p));
+        }
+        await Promise.all(moves);
+      }
+    } catch (err) {
+      if (!gone) from.push(step);
+      refresh();
+      throw err;
+    }
+    (back ? h.redo : h.undo).push(step);
+    step.at = 0; // never merged with the edit after it
+    if (step.room) {
+      const hits = model.ceilingHits(draftRoom(roomId), state.furniture);
+      if (hits.length) notify(MSG.ceilingHit(hits), 'info');
+    }
+    refresh();
+    return true;
+  });
+}
+actions.undoRoom = (roomId) => stepHistory(roomId, true);
+actions.redoRoom = (roomId) => stepHistory(roomId, false);
 
 // ------------------------------------------------------------------------------- store + scene IO
 
@@ -1894,7 +2241,73 @@ const sceneCallbacks = {
   onFurnitureDragEnd(furnitureId, pos) {
     actions.moveFurniture(furnitureId, pos).catch(reportError);
   },
+  // A handle of the room dragged in 3D (design 2026-11-11 §1B): the editor works out and saves the change.
+  onRoomEdit(change) {
+    return state.mode === 'edit' && editor?.sceneEdit ? editor.sceneEdit(change) : null;
+  },
+  // An edge of the room tapped in 3D (design 2026-11-20): the editor opens its number there.
+  onRoomEdgeTap(edge) {
+    if (state.mode === 'edit') editor?.sceneEdgeTap?.(edge);
+  },
+  // A handle of the selected piece pulled (design 2026-11-18 §1): shown when the size fields would take it; false
+  // keeps the last one shown. Let go: saved as one change (or dropped when `commit` is false).
+  onFurnitureResize(furnitureId, patch) {
+    if (state.mode !== 'edit' || actions.resizeProblem(furnitureId, patch)) return false;
+    try { actions.previewFurniture(furnitureId, patch); } catch { return false; }
+    return true;
+  },
+  // A handle or a door or window grabbed in 3D: the editor's −/+ or arrow steps still waiting are saved first, so the
+  // two never write over each other.
+  onGrabStart() {
+    grabRoomId = state.roomId;
+    if (editor?.flushSteps) safely('editor.flushSteps', () => editor.flushSteps());
+  },
+  // `patch` is what the scene showed last (null: nothing changed).
+  onFurnitureResizeEnd(furnitureId, commit, patch) {
+    // the preview goes first: updateFurniture compares with the piece as shown (as the editor's size steps do)
+    try { actions.previewFurniture(furnitureId, null); } catch { /* nothing shown */ }
+    if (commit && patch && state.mode === 'edit') actions.updateFurniture(furnitureId, { ...patch }).catch(reportError);
+  },
+  // A door or window tapped in the edit mode: picked in the shape view; dragged: moved along its wall (and up or down,
+  // a window), saved when let go (design 2026-11-18 §2).
+  onOpeningTap(openingId) {
+    if (state.mode === 'edit' && editor) safely('editor.pickOpening', () => editor.pickOpening(openingId));
+  },
+  onOpeningDrag(openingId, to) {
+    if (state.mode !== 'edit' || !grabRoomId || grabRoomId !== state.roomId) return null;
+    try { return actions.previewOpening(grabRoomId, openingId, to); } catch { return null; }
+  },
+  // `shown` ({ offset, sill }) is where the scene showed it last (null: never moved). The room is the one it was
+  // grabbed in, even when another is open by now (its preview is dropped there).
+  onOpeningDragEnd(openingId, commit, shown) {
+    const roomId = grabRoomId;
+    grabRoomId = null;
+    if (!roomId) return;
+    const pv = openingPreviews.get(roomId);
+    const patch = shown ?? pv?.patch;
+    if (!commit || !patch || state.mode !== 'edit' || roomId !== state.roomId) {
+      actions.previewOpening(roomId, openingId, null);
+      return;
+    }
+    actions.updateOpening(roomId, openingId, Object.fromEntries(OPENING_KEYS.filter((k) => patch[k] != null).map((k) => [k, patch[k]]))).catch(reportError)
+      .finally(() => { if (openingPreviews.get(roomId) === pv) actions.previewOpening(roomId, openingId, null); });
+  },
 };
+
+// The room's handles in 3D: on while the editor says so (it shows the room or its shape, no piece picked).
+let handlesOn = false;
+function pushHandles(on) {
+  handlesOn = !!on;
+  if (scene) safely('scene.setRoomHandles', () => scene.setRoomHandles?.(handlesOn));
+}
+
+// 家具 or 部屋 in 編集モード (design 2026-11-19): while the room is edited the 3D view shows the pieces faint and does
+// not pick them.
+let editPart = 'furniture';
+function pushPart(p) {
+  editPart = p === 'room' ? 'room' : 'furniture';
+  if (scene) safely('scene.setEditPart', () => scene.setEditPart?.(editPart));
+}
 
 // ---------------------------------------------------------------------------------- environment
 
@@ -1978,7 +2391,7 @@ async function startEditor(uiReady) {
   if (!mod?.createEditor || !readyUi) return;
   const root = safely('ui.getEditorRoot', () => readyUi.getEditorRoot());
   if (!root) return;
-  editor = await create('editor', () => mod.createEditor(root, { actions, model, ui: readyUi }));
+  editor = await create('editor', () => mod.createEditor(root, { actions, model, ui: readyUi, onHandles: pushHandles, onPart: pushPart }));
   scheduleRender();
 }
 
@@ -1990,6 +2403,8 @@ async function startScene(stageEl) {
     pushed = {};
     cameraIntent = state.selection.furnitureId && state.mode === 'view' ? 'focus' : 'overview-instant';
     safely('scene.setViewportInsets', () => scene.setViewportInsets({ ...insets }));
+    pushHandles(handlesOn);
+    pushPart(editPart);
   } else {
     notify(MSG.sceneFailed, 'error');
   }

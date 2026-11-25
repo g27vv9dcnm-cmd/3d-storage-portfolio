@@ -5,7 +5,7 @@
 // helpers in a real page). It does not depend on the real UI or 3D scene. Exit code 1 on any failure.
 //   node test/e2e/controller.mjs            all scenarios
 //   node test/e2e/controller.mjs edit sync  only the named ones
-import { launchApp, waitForReady, sleep, loadSample, sampleWithCase, sampleInCloset, sampleShaped, TESTCASE } from '../browser.mjs';
+import { launchApp, waitForReady, sleep, loadSample, sampleWithCase, sampleInCloset, sampleShaped, sampleSloped, TESTCASE } from '../browser.mjs';
 
 let failures = 0;
 function check(label, ok, detail) {
@@ -2693,7 +2693,118 @@ async function openings() {
   }
 }
 
-const SCENARIOS = { navigation, editing, sync: twoPages, readonly: readOnly, unknown: unknownPermission, local: localMode, noassets: noAssets, failures: failuresAndPhotos, environment, degraded, ontop: onTop, incell: inCell, wall: wallPieces, shape: roomShapes, marks, openings };
+// Sloped ceilings (design 2026-11-11 §2–§3): setRoomSlopes / setRoomSlope, their refusals, the notice, updateRoom and
+// setRoomShape with slopes.
+async function slopedCeilings() {
+  const seen = { errors: [], blocked: [] };
+  async function fresh(label, seed, run) {
+    const app = await open({ seed });
+    try {
+      await run(app.page);
+    } catch (error) {
+      check(`${label}: crashed`, false, error.stack || String(error));
+    } finally {
+      await sleep(100);
+      seen.errors.push(...app.consoleErrors.map((e) => `${label}: ${e}`));
+      seen.blocked.push(...app.blockedRequests);
+      await app.close();
+    }
+  }
+  const attempt = (page, name, ...args) => page.evaluate(async ({ name, args }) => {
+    try {
+      return { ok: true, value: (await window.__shimai.actions[name](...args)) ?? null };
+    } catch (e) {
+      return { ok: false, code: e?.code ?? null, errors: e?.errors ?? null, message: e?.message ?? String(e) };
+    }
+  }, { name, args });
+  const refused = (r, text) => !!r && !r.ok && r.code === 'invalid' && JSON.stringify(r.errors) === JSON.stringify([text]);
+  const writes = (page) => page.evaluate(() => window.__mockClaude.stats.writes);
+  // The sample room's slopes as shown (null: none) and as stored.
+  const slopes = (page) => page.evaluate(() => ({
+    shown: window.__t.state.room?.slopes ?? null,
+    stored: window.__mockClaude.dump()['rooms/sample-room']?.slopes ?? null,
+    height: window.__t.state.room?.height,
+    outline: window.__t.state.room?.outline ?? null,
+  }));
+  const settled = (page, want) => until(page, (w) => JSON.stringify(window.__t.state.room?.slopes ?? null) === w, JSON.stringify(want), 8000);
+  const toasts = async (page) => {
+    await sleep(200);
+    return page.evaluate(() => [...document.querySelectorAll('#toast-root .toast-text')].map((n) => n.textContent));
+  };
+  const BACK = { wall: 'back', low: 120, run: 140 };
+  const FRONT = { wall: 'front', low: 100, run: 90 };
+
+  await fresh('1', 'sample', async (page) => {
+    const r = await attempt(page, 'setRoomSlopes', 'sample-room', [BACK]);
+    check('1 setRoomSlopes saves a slope over the back wall', r.ok && await settled(page, [BACK]), { r, now: await slopes(page) });
+    check('…stored as given', JSON.stringify((await slopes(page)).stored) === JSON.stringify([BACK]), await slopes(page));
+    const t = await toasts(page);
+    check('…tells which pieces reach above it (the 押し入れ and the 本棚: 2)',
+      t.some((x) => /^「(押し入れ|本棚)」など2個が斜めの天井にぶつかっています。$/.test(x)), t);
+    const pieces = await page.evaluate(() => window.__t.state.roomFurniture.map((f) => [f.id, f.x, f.z, f.y ?? 0]));
+    const n = await writes(page);
+    const again = await attempt(page, 'setRoomSlopes', 'sample-room', [{ wall: 'back', low: '120', run: 140 }]);
+    await sleep(300);
+    check('…the same slopes again write nothing', again.ok && await writes(page) === n, { again, before: n, after: await writes(page) });
+    check('…no piece moved', JSON.stringify(await page.evaluate(() => window.__t.state.roomFurniture.map((f) => [f.id, f.x, f.z, f.y ?? 0]))) === JSON.stringify(pieces));
+
+    check('2 a low under 30 is refused', refused(await attempt(page, 'setRoomSlopes', 'sample-room', [{ ...BACK, low: 20 }]), '壁ぎわの高さは30〜239cmで入力してください'));
+    check('…a low at the height is refused', refused(await attempt(page, 'setRoomSlope', 'sample-room', 'back', { low: 240, run: 100 }), '壁ぎわの高さは30〜239cmで入力してください'));
+    check('…a run under 10 is refused', refused(await attempt(page, 'setRoomSlope', 'sample-room', 'back', { low: 100, run: 5 }), '斜めの幅は10〜2000cmで入力してください'));
+    check('…two on one wall are refused', refused(await attempt(page, 'setRoomSlopes', 'sample-room', [BACK, BACK]), '1つの壁に斜めの天井は1つまでです'));
+    check('…a wall that is not there is refused', refused(await attempt(page, 'setRoomSlope', 'sample-room', 'nope', { low: 100, run: 50 }), '壁が見つかりませんでした。'));
+    check('…an unknown room is not found', (await attempt(page, 'setRoomSlopes', 'nope', [BACK])).code === 'not_found');
+
+    const f = await attempt(page, 'setRoomSlope', 'sample-room', 'front', FRONT);
+    check('3 setRoomSlope adds the front wall\'s, in the outline\'s order', f.ok && await settled(page, [BACK, FRONT]), await slopes(page));
+    const b = await attempt(page, 'setRoomSlope', 'sample-room', 'back', null);
+    check('…null takes the back wall\'s away, the front stays', b.ok && await settled(page, [FRONT]), await slopes(page));
+
+    check('4 a height at a slope\'s low is refused', refused(await attempt(page, 'updateRoom', 'sample-room', { height: 100 }),
+      '斜めの天井の壁ぎわの高さが100cmなので、天井の高さは101cm以上にしてください'));
+    const h = await attempt(page, 'updateRoom', 'sample-room', { height: 250, slopes: [] });
+    await until(page, () => window.__t.state.room?.height === 250, null, 8000);
+    const now = await slopes(page);
+    check('…updateRoom changes the height and leaves the slopes alone', h.ok && now.height === 250 && JSON.stringify(now.shown) === JSON.stringify([FRONT]), { h, now });
+
+    const flat = await attempt(page, 'setRoomSlopes', 'sample-room', []);
+    check('5 [] makes the ceiling flat again', flat.ok && await until(page, () => !(window.__t.state.room?.slopes?.length), null, 8000), await slopes(page));
+  });
+
+  await fresh('6', await sampleSloped([{ wall: 'back', low: 120, run: 140 }, { wall: 'left', low: 150, run: 60 }]), async (page) => {
+    // 角を足す on the back wall: the new wall (cn0001) is on its line and takes its slope; the left wall stays.
+    const outline = [{ id: 'back', x: -180, z: -135 }, { id: 'cn0001', x: 0, z: -135 }, { id: 'right', x: 180, z: -135 },
+      { id: 'front', x: 180, z: 135 }, { id: 'left', x: -180, z: 135 }];
+    const r = await attempt(page, 'setRoomShape', 'sample-room', outline);
+    const want = [{ wall: 'back', low: 120, run: 140 }, { wall: 'cn0001', low: 120, run: 140 }, { wall: 'left', low: 150, run: 60 }];
+    check('6 a corner added on a sloped wall: both halves slope', r.ok && await settled(page, want), { r, now: await slopes(page) });
+    // into an L: its notch walls cannot slope; the right wall can
+    const L = [{ id: 'back', x: -180, z: -135 }, { id: 'right', x: 180, z: -135 }, { id: 'cl0001', x: 180, z: 25 }, { id: 'cl0002', x: 40, z: 25 },
+      { id: 'front', x: 40, z: 135 }, { id: 'left', x: -180, z: 135 }];
+    const l = await attempt(page, 'setRoomShape', 'sample-room', L);
+    check('…into an L: the back and left keep theirs (cn0001 is gone)', l.ok
+      && await settled(page, [{ wall: 'back', low: 120, run: 140 }, { wall: 'left', low: 150, run: 60 }]), { l, now: await slopes(page) });
+    check('…a notch wall cannot slope', refused(await attempt(page, 'setRoomSlope', 'sample-room', 'cl0001', { low: 120, run: 60 }),
+      'この壁の線が部屋の中を通るため、天井を斜めにできません。'));
+    const ok = await attempt(page, 'setRoomSlope', 'sample-room', 'right', { low: 140, run: 80 });
+    check('…the right wall can', ok.ok && await settled(page, [{ wall: 'back', low: 120, run: 140 }, { wall: 'right', low: 140, run: 80 },
+      { wall: 'left', low: 150, run: 60 }]), await slopes(page));
+  });
+
+  await fresh('7', await sampleSloped(), async (page) => {
+    const m = await page.evaluate(() => {
+      const s = window.__t.state;
+      const model = window.__shimai.model;
+      return s.roomFurniture.filter((f) => model.hitsCeiling(f, s.room, new Map(s.furniture.map((o) => [o.id, o])))).map((f) => f.id).sort();
+    });
+    check('7 a seed with slopes: the 押し入れ and the 本棚 hit the ceiling', JSON.stringify(m) === JSON.stringify(['f-bookshelf', 'f-closet']), m);
+  });
+
+  check('no console errors', seen.errors.length === 0, seen.errors);
+  check('no requests to other hosts', seen.blocked.length === 0, seen.blocked);
+}
+
+const SCENARIOS = { navigation, editing, sync: twoPages, readonly: readOnly, unknown: unknownPermission, local: localMode, noassets: noAssets, failures: failuresAndPhotos, environment, degraded, ontop: onTop, incell: inCell, wall: wallPieces, shape: roomShapes, slope: slopedCeilings, marks, openings };
 
 const only = process.argv.slice(2);
 const started = Date.now();

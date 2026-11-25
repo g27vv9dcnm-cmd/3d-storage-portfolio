@@ -20,14 +20,19 @@
 
 ## できること
 
-- **3Dの部屋** — 幅・奥行き・天井の高さを入れて部屋を作る。L字や斜めの壁、ドア（7種類）・窓（3種類）も置ける
-- **家具を置く** — 押し入れ・本棚・タンス・食器棚など、実際の家でよく使う家具 **88種類**から選んで、サイズを調整。ドラッグで移動・回転。家具の上や棚の中に、別の収納を重ねることもできる
+- **3Dの部屋** — 幅・奥行き・天井の高さを入れて部屋を作る。ドア（7種類）・窓（3種類）も置ける
+- **部屋の形を3Dで直す** — 角や壁の丸いつまみを引いて形を変える。壁を押し出して部屋を広げる、角を斜めに切る、斜めの天井・下がり天井もつくれる。「元に戻す・やり直す」つき
+- **ドアと窓をつかんで動かす** — 3Dでドアや窓をつかんで壁ぞいに動かし、ふちを引いて大きさを変える
+- **家具を置く** — 押し入れ・本棚・タンス・食器棚など、実際の家でよく使う家具 **93種類**から選ぶ。家具のつまみ（前後左右上）を引いて、その面だけ伸ばしたり縮めたりできる。家具の上や棚の中に、別の収納を重ねることもできる
+- **編集を「家具」と「部屋」に分ける** — 家具を動かすときに壁のつまみが邪魔にならないよう、編集するものを切りかえられる
 - **物を登録** — 家具をタップ → 引き出し・段を選ぶ → 写真と名前で登録。「使用中」「貸し出し中」の印もつけられる
 - **検索** — 名前で探すと、その家具まで視点が動き、引き出しや戸が3Dで開いて光る
 - **スマホとパソコンの両方に対応** — スマホは下から出るシート、パソコンは右側のパネル。ダークモードにも対応
 - **バックアップ** — 写真ごとまとめて保存（ZIP）、CSVで書き出し、復元
 
-![パソコンの編集画面。家具のサイズや位置を数字でも変えられる](docs/screenshots/pc-edit.jpg)
+| 家具のつまみで大きさを変える | 部屋のつまみで形を変える |
+|---|---|
+| ![タンスを選ぶと、まわりに丸いつまみが出る](docs/screenshots/pc-furniture-handles.jpg) | ![部屋の角と壁に丸いつまみが出る](docs/screenshots/pc-room-handles.jpg) |
 
 ## 使った技術
 
@@ -36,7 +41,7 @@
 | 言語 | HTML / CSS / JavaScript（ES Modules）。ビルドの道具なしで、そのままブラウザで動く |
 | 3D | [three.js](https://threejs.org/) r160 — 家具の形は数字のデータ（幅・高さ・段の並び）からプログラムで組み立てる |
 | データ保存 | 本番は claude.ai の Artifact（公開ページ）のデータベースと画像置き場。デモ版はブラウザの localStorage |
-| テスト | Node.js の標準テスト（単体テスト 408件）＋ Playwright による実ブラウザでの画面テスト（スマホ・パソコン） |
+| テスト | Node.js の標準テスト（単体テスト 483件）＋ Playwright による実ブラウザでの画面テスト（スマホ・パソコン） |
 | 開発 | [Claude Code](https://claude.com/claude-code)（AIのコーディング支援）と一緒に開発 |
 
 ### 工夫したところ
@@ -50,7 +55,7 @@
 コードは AI（Claude Code）が書いています。私は、作りたいものと使い方を決め、
 計画を確認して許可を出し、できあがった画面を実際に使って確かめ、直してほしい点を伝える役割です。
 機能ごとに「計画 → 許可 → 実装 → 自動テスト → 自分で確認」の順で進め、
-これまでに 11回の版（Version 1〜11）を公開してきました。
+これまでに 12回の版（Version 1〜12）を公開してきました。デモには、本番のあとに試作した機能（部屋の形のつまみ、ドアと窓を動かす、家具のつまみなど）も入れています。
 
 ## フォルダの構成
 
@@ -62,10 +67,10 @@ app/
   js/
     main.js         画面の状態と操作
     scene.js        three.js での3D表示（家具の組み立て、引き出しを開く動き）
-    model.js        部屋・家具・物のデータと計算（家具88種類の定義）
+    model.js        部屋・家具・物のデータと計算（家具93種類の定義）
     store.js        データの保存（claude.ai のデータベース / localStorage）
     editor.js       編集モード（家具の移動・サイズ変更）
-    roomshape.js    部屋の形（L字・斜めの壁）
+    roomshape.js    部屋の形（壁の押し出し・角を切る・天井）
     openings.js     ドアと窓
     backup.js, zip.js  バックアップと復元
   test/             単体テスト・画面テスト
@@ -77,7 +82,7 @@ docs/screenshots/   この README の画像
 ```bash
 cd app
 npm install          # three.js を取ってくる（テスト用）
-npm test             # 単体テスト（408件）
+npm test             # 単体テスト（483件）
 node tools/build-demo.mjs   # demo.html を作り直す
 ```
 
@@ -89,7 +94,7 @@ node tools/build-demo.mjs   # demo.html を作り直す
 ### English summary
 
 **3D storage** is a web app that turns your room into a 3D model so you can find where you put things.
-Build the room (walls, doors, windows) and its furniture from 88 presets, register items with a photo and name
+Build the room (push walls out, cut corners, sloped ceilings, doors and windows you can drag) and its furniture from 93 presets, register items with a photo and name
 in each drawer or shelf, then search by name: the camera flies to the furniture and the drawer opens in 3D.
 Built with plain HTML/CSS/JavaScript and three.js r160, works on phones and desktops, tested with
-408 unit tests plus Playwright browser tests. Developed together with Claude Code (AI pair programming).
+483 unit tests plus Playwright browser tests. Developed together with Claude Code (AI pair programming).

@@ -93,7 +93,8 @@ test('frontRule: the rule of each flagged preset (§3.8)', () => {
 
 test('the flags are valid: tallDoors and closedVoids true, mirrorDoors left or all, known looks, only on box', () => {
   const LOOKS = ['basket', 'glass', 'wood', 'file', 'cupboard', 'bins', 'laundry', 'side',
-    'slidefront', 'tatami'];   // design 2026-11-12 N3, N6
+    'slidefront', 'tatami',    // design 2026-11-12 N3, N6
+    'aframe', 'tension', 'wall', 'corner', 'cover'];   // ハンガーラックの形 (design 2026-11-18), on style hanger only
   for (const key of m.PRESET_KEYS) {
     const p = m.PRESETS[key];
     assert.ok(p.tallDoors === undefined || p.tallDoors === true, `${key} tallDoors`);

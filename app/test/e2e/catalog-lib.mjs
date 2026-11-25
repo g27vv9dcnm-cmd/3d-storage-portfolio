@@ -75,6 +75,9 @@ export async function openCatalog(page, category = 'all', opts = {}) {
   if (await isCatalogOpen(page)) await closeCatalog(page, opts);
   await toRoomView(page, opts);
   const press = presser(page, opts);
+  // 家具を追加 is in 家具 (design 2026-11-19), not in 部屋
+  const part = page.locator('.ed-roomview [data-act="edit-part"] [data-value="furniture"]');
+  if (await part.count() && await part.getAttribute('aria-pressed') !== 'true') await press(part, 'the 家具 switch');
   await press(page.locator(`.ed-roomview [data-catalog="${category}"]`), `the 家具を追加 button for ${category}`);
   await waitUntil(page, ({ sel, category }) => {
     const root = document.querySelector(sel);

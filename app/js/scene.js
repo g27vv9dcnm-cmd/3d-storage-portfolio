@@ -196,6 +196,151 @@ class Batch {
 }
 
 // Search glow / selection frame: a soft fill with a crisp border, centred, w × h cm, border b cm (vertex alpha).
+// ----------------------------------------------------------------- sloped ceilings (design 2026-11-11 §2)
+
+// The ceiling's pieces over a room, each [ax, az, c]: the height ax·x + az·z + c (cm). The flat height H, and one per
+// slope (model.roomSlopes: low at its wall's line, rising k per cm in). Inside the room (every point on the inner side
+// of a sloped wall) the ceiling is the least of them, so it is linear wherever no two of them meet.
+function ceilingPieces(H, slopes) {
+  return [[0, 0, H], ...slopes.map((v) => [v.k * v.nx, v.k * v.nz, v.low - v.k * (v.a.x * v.nx + v.a.z * v.nz)])];
+}
+const pieceAt = (q, x, z) => q[0] * x + q[1] * z + q[2];
+const lowestAt = (pieces, x, z) => pieces.reduce((m, q) => Math.min(m, pieceAt(q, x, z)), Infinity);
+
+// Where (cm along wall w from its start, strictly inside it) the ceiling over its line turns: where two pieces meet.
+function wallTurns(w, pieces) {
+  const lines = pieces.map((q) => [pieceAt(q, w.a.x, w.a.z), q[0] * w.ux + q[1] * w.uz]); // c + m·t along the wall
+  const out = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    for (let j = i + 1; j < lines.length; j++) {
+      const dm = lines[j][1] - lines[i][1];
+      if (Math.abs(dm) < 1e-9) continue;
+      const t = (lines[i][0] - lines[j][0]) / dm;
+      if (t > 1e-6 && t < w.length - 1e-6) out.add(Math.round(t * 1e6) / 1e6);
+    }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+// The convex polygon `poly` ({x, z} points) cut to where the linear g(p) ≥ 0, in the same turning order.
+function clipConvex(poly, g) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    const gp = g(p);
+    const gq = g(q);
+    if (gp >= 0) out.push(p);
+    if ((gp > 0 && gq < 0) || (gp < 0 && gq > 0)) {
+      const t = gp / (gp - gq);
+      out.push({ x: p.x + t * (q.x - p.x), z: p.z + t * (q.z - p.z) });
+    }
+  }
+  return out;
+}
+const polyArea = (poly) => Math.abs(poly.reduce((a, p, i) => {
+  const q = poly[(i + 1) % poly.length];
+  return a + p.x * q.z - q.x * p.z;
+}, 0)) / 2;
+
+// The unit normal of the triangle a b c ([x, y, z] each), turned to point up (sign 1) or down (−1).
+function triNormal(a, b, c, sign) {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+  const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const len = Math.hypot(nx, ny, nz) || 1;
+  const k = (Math.sign(ny) === sign || ny === 0 ? 1 : -1) / len;
+  nx *= k; ny *= k; nz *= k;
+  return [nx, ny, nz];
+}
+
+// A prism over the convex footprint `poly` (cm, turned so that its sides face out, as prism in buildShapedRoom) whose
+// bottom and top follow y0(x, z) and y1(x, z), each linear between `cuts` (cm along wall w from its start): its sides
+// split at the cuts (uvs along each and up), its top or bottom sliced there (uvs along w).
+function slopedPrism(bt, poly, y0, y1, { sides = true, top = false, bottom = false, w, cuts = [] }) {
+  const along = (p) => (p.x - w.a.x) * w.ux + (p.z - w.a.z) * w.uz;
+  const k = poly.length;
+  for (let i = 0; sides && i < k; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % k];
+    const len = Math.hypot(q.x - p.x, q.z - p.z);
+    if (len < 1e-4) continue;
+    const ux = (q.x - p.x) / len;
+    const uz = (q.z - p.z) / len;
+    const ap = along(p);
+    const aq = along(q);
+    const pts = [p];
+    if (Math.abs(aq - ap) > 1e-9) {
+      const ss = cuts.map((t) => (t - ap) / (aq - ap)).filter((v) => v > 1e-9 && v < 1 - 1e-9).sort((a, b) => a - b);
+      for (const v of ss) pts.push({ x: p.x + v * (q.x - p.x), z: p.z + v * (q.z - p.z) });
+    }
+    pts.push(q);
+    const uv = (x, y, z) => [(x - p.x) * ux + (z - p.z) * uz, y];
+    for (let j = 0; j + 1 < pts.length; j++) {
+      const a = pts[j];
+      const b = pts[j + 1];
+      const [a0, a1, b0, b1] = [y0(a.x, a.z), y1(a.x, a.z), y0(b.x, b.z), y1(b.x, b.z)];
+      if (a1 - a0 < 1e-4 && b1 - b0 < 1e-4) continue;
+      bt.quad([a.x, a0, a.z], [b.x, b0, b.z], [b.x, b1, b.z], [a.x, a1, a.z], -uz, 0, ux, uv);
+    }
+  }
+  if (!top && !bottom) return bt;
+  const uv = (x, y, z) => [(x - w.a.x) * w.ux + (z - w.a.z) * w.uz, (x - w.a.x) * w.nx + (z - w.a.z) * w.nz];
+  const bounds = [-Infinity, ...cuts, Infinity];
+  for (let i = 0; i + 1 < bounds.length; i++) {
+    let slice = poly;
+    if (bounds[i] > -Infinity) slice = clipConvex(slice, (p) => along(p) - bounds[i]);
+    if (bounds[i + 1] < Infinity) slice = clipConvex(slice, (p) => bounds[i + 1] - along(p));
+    if (slice.length < 3 || polyArea(slice) < 1e-6) continue;
+    for (let j = 1; j + 1 < slice.length; j++) {
+      const [o, p, q] = [slice[0], slice[j], slice[j + 1]];
+      if (top) {
+        const a = [o.x, y1(o.x, o.z), o.z], b = [p.x, y1(p.x, p.z), p.z], c = [q.x, y1(q.x, q.z), q.z];
+        bt.tri(a, b, c, ...triNormal(a, b, c, 1), uv);
+      }
+      if (bottom) {
+        const a = [o.x, y0(o.x, o.z), o.z], b = [q.x, y0(q.x, q.z), q.z], c = [p.x, y0(p.x, p.z), p.z];
+        bt.tri(a, b, c, ...triNormal(a, b, c, -1), uv);
+      }
+    }
+  }
+  return bt;
+}
+
+// The sloped parts of the ceiling over `outline` (pieces: ceilingPieces) as triangles facing down into the room (a
+// camera above them sees through: their backs are not drawn); the flat part is left open as in a room without slopes.
+function slopedCeiling(bt, outline, pieces, H) {
+  const tris = THREE.ShapeUtils.triangulateShape(outline.map((p) => new THREE.Vector2(p.x, p.z)), []);
+  let parts = tris.map((t) => t.map((i) => ({ x: outline[i].x, z: outline[i].z })));
+  for (let i = 0; i < pieces.length; i++) {
+    for (let j = i + 1; j < pieces.length; j++) {
+      const A = pieces[i][0] - pieces[j][0];
+      const B = pieces[i][1] - pieces[j][1];
+      const C = pieces[i][2] - pieces[j][2];
+      if (Math.abs(A) + Math.abs(B) < 1e-9) continue;
+      const g = (p) => A * p.x + B * p.z + C;
+      parts = parts.flatMap((poly) => [clipConvex(poly, g), clipConvex(poly, (p) => -g(p))])
+        .filter((poly) => poly.length >= 3 && polyArea(poly) > 1e-4);
+    }
+  }
+  const uv = (x, y, z) => [x, z];
+  for (const poly of parts) {
+    const ys = poly.map((p) => Math.min(H, lowestAt(pieces, p.x, p.z)));
+    if (ys.every((y) => y >= H - 1e-6)) continue;
+    for (let j = 1; j + 1 < poly.length; j++) {
+      let a = [poly[0].x, ys[0], poly[0].z];
+      let b = [poly[j].x, ys[j], poly[j].z];
+      let c = [poly[j + 1].x, ys[j + 1], poly[j + 1].z];
+      // facing down: seen from below, counter-clockwise
+      const n = triNormal(a, b, c, -1);
+      const ux = b[0] - a[0], uz = b[2] - a[2], vx = c[0] - a[0], vz = c[2] - a[2];
+      if (uz * vx - ux * vz > 0) [b, c] = [c, b]; // the winding's normal points up: turn it over
+      bt.tri(a, b, c, n[0], n[1], n[2], uv);
+    }
+  }
+  return bt;
+}
+
 function frameGeometry(w, h, b, fillAlpha) {
   const pos = [];
   const col = [];
@@ -891,10 +1036,13 @@ export function createScene(container, callbacks = {}) {
   let preset = 'perspective';
   let room = null;
   let roomKey = '';
+  let roomBaseKey = ''; // the room without its doors and windows (setRoom: kept materials when only they change)
   let roomRes = null;
   let selection = { furnitureId: null, cellId: null };
   let focusedId = null;      // view mode: the piece the selection points at
   let editSelectedId = null; // edit mode: outlined piece
+  let editPart = 'furniture';   // design 2026-11-19: 'room' while 編集モード edits the room (setEditPart)
+  const roomPart = () => mode === 'edit' && editPart === 'room' && !editSelectedId;
   let pendingFocus = null;
   let framed = null;         // { kind: 'overview' | 'top' | 'piece', id } the pose the camera was last sent to
   let hitsByPiece = new Map();
@@ -1080,12 +1228,15 @@ export function createScene(container, callbacks = {}) {
     }
   }
 
-  function disposeRoom() {
+  // `keep`: its materials and textures stay (buildRoom's reuse).
+  function disposeRoom(keep = false) {
     if (!roomRes) return;
     roomGroup.remove(roomRes.group);
     for (const g of roomRes.geos) g.dispose();
-    for (const m of Object.values(roomRes.mats)) m.dispose();
-    for (const t of roomRes.texs) t.dispose();
+    if (!keep) {
+      for (const m of Object.values(roomRes.mats)) m.dispose();
+      for (const t of roomRes.texs) t.dispose();
+    }
     roomRes.blob.material.dispose();
     roomRes = null;
   }
@@ -1179,6 +1330,33 @@ export function createScene(container, callbacks = {}) {
       from = c.s1;
     }
     wallPrism(bt, clipAlong(foot, w, from, Infinity), 0, H, w, { ends: [from] });
+    return bt;
+  }
+
+  // The point `t` cm along wall w's line, as [x, z].
+  function atAlong(w, t) {
+    return [w.a.x + t * w.ux, w.a.z + t * w.uz];
+  }
+
+  // openWallBody under a sloped ceiling: the wall's top follows topAt(x, z) (cut at `turns`, as slopedPrism), and the
+  // wall over each opening runs from the opening's top up to it. Openings stay under the ceiling over them
+  // (openingProblem), so the part over one is never upside down.
+  function slopedOpenWallBody(foot, w, topAt, cuts, turns) {
+    const bt = new Batch();
+    let from = -Infinity;
+    const opt = { w, cuts: turns };
+    for (const c of cuts) {
+      const top = c.y1;
+      const left = clipAlong(foot, w, from, c.s0);
+      if (left) slopedPrism(bt, left, () => 0, topAt, opt);
+      const span = clipAlong(foot, w, c.s0, c.s1);
+      wallPrism(bt, span, 0, c.y0, w, { top: true, ends: [c.s0, c.s1] });
+      if (span) slopedPrism(bt, span, () => top, (x, z) => Math.max(top, topAt(x, z)), { ...opt, bottom: true });
+      wallJambs(bt, span, w, c.s0, c.s1, c.y0, top);
+      from = c.s1;
+    }
+    const rest = clipAlong(foot, w, from, Infinity);
+    if (rest) slopedPrism(bt, rest, () => 0, topAt, opt);
     return bt;
   }
 
@@ -1358,22 +1536,38 @@ export function createScene(container, callbacks = {}) {
     res.openings = by;
   }
 
-  function buildRoom(r) {
+  // `reuse`: the room drawn before, when only its doors and windows changed (one moved in 3D, every frame): its floor
+  // texture and materials are kept, not made again (each new material is a new shader to compile, slow on a phone).
+  function buildRoom(r, reuse = null) {
     // Out-of-range sizes (bad data) are drawn at the nearest size the model allows.
     const L = model.LIMITS;
     const sized = (v, lo, hi) => Math.min(hi, Math.max(lo, dimOf(v)));
     // a room with an outline (one the model takes: anything else is drawn as the rectangle) is as wide and deep as
     // the outline's bounds
-    const outline = model.isShaped(r) && !model.outlineProblem(r.outline) ? r.outline : null;
-    const box = outline && model.outlineBounds(outline);
-    const Wc = outline ? box.x1 - box.x0 : sized(r.width, L.roomMin, L.roomMax);
-    const Dc = outline ? box.z1 - box.z0 : sized(r.depth, L.roomMin, L.roomMax);
+    const shape = model.isShaped(r) && !model.outlineProblem(r.outline) ? r.outline : null;
+    const box = shape && model.outlineBounds(shape);
+    const Wc = shape ? box.x1 - box.x0 : sized(r.width, L.roomMin, L.roomMax);
+    const Dc = shape ? box.z1 - box.z0 : sized(r.depth, L.roomMin, L.roomMax);
     const Hc = sized(r.height, L.roomHeightMin, L.roomHeightMax);
+    // sloped ceilings (design 2026-11-11), over the room as drawn; a room with slopes and no outline is drawn from its
+    // rectangle as an outline (a stored outline the model does not take: no slopes)
+    const drawn = shape || !model.isShaped(r) ? { ...r, width: Wc, depth: Dc, height: Hc } : null;
+    const slopes = drawn ? model.roomSlopes(drawn) : [];
+    // lowered corners (design 2026-11-20): more planes of the ceiling, drawn as the slopes are
+    const cornerPlanes = drawn ? model.roomCornerPlanes(drawn) : [];
+    const outline = shape ?? (slopes.length || cornerPlanes.length ? model.rectOutline(Wc, Dc) : null);
     const group = new THREE.Group();
     const res = { group, geos: [], texs: [], walls: [], blockers: [], W: Wc, D: Dc, H: Hc, cx: 0, cz: 0, outline: null, floor: null, grid: null, blob: null, floorTint: new THREE.Color(1, 1, 1) };
+    res.slopes = slopes;
+    res.ceilingPieces = slopes.length || cornerPlanes.length ? [...ceilingPieces(Hc, slopes), ...cornerPlanes] : null;
+    res.ceiling = null;
     const floorKind = r.floor in model.FLOORS ? r.floor : 'oak';
     let floorMap;
-    if (floorKind === 'gray') {
+    if (reuse) {
+      res.texs = reuse.texs;
+      res.mats = reuse.mats;
+      res.floorTint.copy(reuse.floorTint);
+    } else if (floorKind === 'gray') {
       floorMap = tex.carpet;
       floorMap.repeat.set(Wc / 45, Dc / 45);
       res.floorTint.set('#8e939a');
@@ -1381,7 +1575,7 @@ export function createScene(container, callbacks = {}) {
       floorMap = makeTexture(floorKind === 'tatami' ? tatamiCanvas(Wc, Dc) : oakFloorCanvas(Wc, Dc), false);
       res.texs.push(floorMap);
     }
-    res.mats = {
+    if (!reuse) res.mats = {
       floor: new THREE.MeshStandardMaterial({ map: floorMap, roughness: floorKind === 'oak' ? 0.6 : 0.92, metalness: 0 }),
       plaster: new THREE.MeshStandardMaterial({ map: tex.plaster, roughness: 0.95, metalness: 0 }),
       cap: new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 }),
@@ -1513,8 +1707,35 @@ export function createScene(container, callbacks = {}) {
     grid.visible = mode === 'edit';
     group.add(grid);
     res.grid = grid;
+    buildDrops(res, add, r);
     buildSwings(res, holes);
     return res;
+  }
+
+  // 下がり天井 (design 2026-11-18): each box's four sides and its underside, up to the ceiling over it (no top: seen
+  // from above, the room shows through it); never in the way of a tap or a drag. Both kinds of room (rectangle, outline).
+  function buildDrops(res, add, r) {
+    const { W: Wc, D: Dc, H: Hc } = res;
+    const pieces = res.ceilingPieces;
+    const drops = model.roomDrops({ ...r, width: Wc, depth: Dc, height: Hc });
+    res.drops = drops;
+    if (drops.length) {
+      const bt = new Batch();
+      const flat = { a: { x: 0, z: 0 }, ux: 1, uz: 0, nx: 0, nz: 1 };
+      const topAt = (x, z) => (pieces ? Math.min(Hc, lowestAt(pieces, x, z)) : Hc);
+      for (const d of drops) {
+        const top = (x, z) => Math.max(d.low, topAt(x, z));
+        slopedPrism(bt, [{ x: d.x0, z: d.z1 }, { x: d.x1, z: d.z1 }, { x: d.x1, z: d.z0 }, { x: d.x0, z: d.z0 }], () => d.low, top, { w: flat });
+        const y = d.low;
+        const uv = (x, yy, z) => [x, z];
+        bt.tri([d.x0, y, d.z0], [d.x1, y, d.z0], [d.x1, y, d.z1], 0, -1, 0, uv);
+        bt.tri([d.x0, y, d.z0], [d.x1, y, d.z1], [d.x0, y, d.z1], 0, -1, 0, uv);
+      }
+      const mesh = add(bt.build(), res.mats.plaster, { receive: false });
+      mesh.raycast = noRaycast;
+      mesh.userData.drops = true;
+      res.dropMesh = mesh;
+    }
   }
 
   // A room with an outline (design 2026-11-05 §7.10), drawn from it: the floor, the slab under it, one wall per side
@@ -1610,15 +1831,27 @@ export function createScene(container, callbacks = {}) {
     const SKIRT = joins(SKIRT_T);
     const CROWN = joins(1.6);
     const holes = openingsByWall(r, outline);
+    const pieces = res.ceilingPieces;
     for (const w of walls) {
       const foot = band(w, OUT, -T);
       const full = new THREE.Group();
       const stub = new THREE.Group();
       // a wall with doors or windows (design 2026-11-12) has a hole for each
-      const cuts = holes.get(w.id) ?? null;
-      const wallMesh = add((cuts ? openWallBody(foot, w, Hc, cuts) : prism(new Batch(), foot, 0, Hc)).build(), res.mats.plaster);
+      const holeList = holes.get(w.id) ?? null;
+      // under a sloped ceiling the wall's top and its 廻り縁 follow the ceiling over its inner line (the height at the
+      // nearest point of that line, so walls meeting at a corner meet at the same height)
+      // (cut also at its ends: past them, round its corners, the top keeps the corner's height)
+      const turns = pieces ? [0, ...wallTurns(w, pieces), w.length] : null;
+      const topAt = pieces && ((x, z) => {
+        const t = clamp((x - w.a.x) * w.ux + (z - w.a.z) * w.uz, 0, w.length);
+        return Math.min(Hc, lowestAt(pieces, w.a.x + t * w.ux, w.a.z + t * w.uz));
+      });
+      const body = pieces ? (holeList ? slopedOpenWallBody(foot, w, topAt, holeList, turns) : slopedPrism(new Batch(), foot, () => 0, topAt, { w, cuts: turns }))
+        : holeList ? openWallBody(foot, w, Hc, holeList) : prism(new Batch(), foot, 0, Hc);
+      const wallMesh = add(body.build(), res.mats.plaster);
       wallMesh.userData.wallBody = w.id;
-      const capMesh = add(prism(new Batch(), foot, 0, Hc, { sides: false, top: true, w }).build(), res.mats.cap, { receive: false });
+      const capMesh = add((pieces ? slopedPrism(new Batch(), foot, () => 0, topAt, { sides: false, top: true, w, cuts: turns })
+        : prism(new Batch(), foot, 0, Hc, { sides: false, top: true, w })).build(), res.mats.cap, { receive: false });
       wallMesh.userData.blocker = true;
       capMesh.userData.blocker = true;
       res.blockers.push(wallMesh, capMesh);
@@ -1627,23 +1860,40 @@ export function createScene(container, callbacks = {}) {
         add(prism(new Batch(), foot, 0, STUB_H, { sides: false, top: true, w }).build(), res.mats.cap, { receive: false }));
       // baseboard (巾木) and ceiling trim (廻り縁) on the inner face
       const trim = new Batch();
-      if (cuts) {
-        openTrim(trim, band(w, SKIRT, SKIRT_T), w, 0, SKIRT_H, cuts, { top: true });
-        openTrim(trim, band(w, CROWN, 1.6), w, Hc - 3.2, Hc - 0.05, cuts, { bottom: true });
-      } else {
-        prism(trim, band(w, SKIRT, SKIRT_T), 0, SKIRT_H, { top: true, w });
-        prism(trim, band(w, CROWN, 1.6), Hc - 3.2, Hc - 0.05, { bottom: true, w });
-      }
+      if (holeList) openTrim(trim, band(w, SKIRT, SKIRT_T), w, 0, SKIRT_H, holeList, { top: true });
+      else prism(trim, band(w, SKIRT, SKIRT_T), 0, SKIRT_H, { top: true, w });
+      if (pieces) {
+        // the 廻り縁 under a sloped top, left out where an opening reaches into it
+        const crown = band(w, CROWN, 1.6);
+        const crownAt = (poly) => poly && slopedPrism(trim, poly, (x, z) => topAt(x, z) - 3.2, (x, z) => topAt(x, z) - 0.05, { bottom: true, w, cuts: turns });
+        let from = -Infinity;
+        const reach = (holeList ?? []).filter((c) => c.y1 > Math.min(topAt(...atAlong(w, c.s0)), topAt(...atAlong(w, c.s1))) - 3.2 - 1e-6);
+        for (const c of reach) {
+          crownAt(clipAlong(crown, w, from, c.s0 - CASING));
+          from = c.s1 + CASING;
+        }
+        crownAt(clipAlong(crown, w, from, Infinity));
+      } else if (holeList) openTrim(trim, band(w, CROWN, 1.6), w, Hc - 3.2, Hc - 0.05, holeList, { bottom: true });
+      else prism(trim, band(w, CROWN, 1.6), Hc - 3.2, Hc - 0.05, { bottom: true, w });
       const trimMesh = add(trim.build(), res.mats.trim);
       trimMesh.userData.wallTrim = w.id;
       full.add(trimMesh);
-      if (cuts) full.add(buildOpeningParts(res, add, w, Hc, cuts));
+      if (holeList) full.add(buildOpeningParts(res, add, w, Hc, holeList));
       stub.visible = false;
       group.add(full, stub);
       // cut away while the camera is less than CUT_MARGIN inside the wall's line, or beyond it
       res.walls.push({ name: w.id, full, stub, cut: false, line: w,
         isCut: (c) => ((c.x / CM - w.a.x) * w.nx + (c.z / CM - w.a.z) * w.nz) * CM < CUT_MARGIN });
     }
+
+    // the sloped parts of the ceiling (never in the way of a tap or a drag)
+    if (pieces) {
+      const ceiling = add(slopedCeiling(new Batch(), outline, pieces, Hc).build(), res.mats.plaster, { receive: false });
+      ceiling.raycast = noRaycast;
+      res.ceiling = ceiling;
+    }
+
+    buildDrops(res, add, r);
 
     // soft shadow under the slab, over its bounds: blobCanvas with the slab's outline in place of its rectangle (the
     // same rectangle for a rectangular outline), so that no shadow fills a notch
@@ -1802,6 +2052,9 @@ export function createScene(container, callbacks = {}) {
       ceramic: () => std({ color: new THREE.Color('#f7f7f4'), roughness: 0.22 }),
       cooktop: () => std({ color: new THREE.Color('#1e1f22'), roughness: 0.18 }),
       topWood: () => std({ color: woody ? color : new THREE.Color(lum < 0.2 ? '#6e5341' : '#c9a77f'), map: tex.grain, roughness: 0.66 }),
+      // ハンガーラックの形 (design 2026-11-18 §3): the カバー付きハンガーラック's non-woven cover and its zippers
+      fabric: () => std({ color, roughness: 0.97 }),
+      zip: () => std({ color: color.clone().multiplyScalar(0.45), roughness: 0.6 }),
     };
     return {
       list,
@@ -2147,7 +2400,7 @@ export function createScene(container, callbacks = {}) {
     if (c.kind === 'drawer') (tub ? buildTubDrawer(ctx, cs, tub) : buildDrawer(ctx, cs));
     else if (c.kind === 'door') buildDoor(ctx, cs);
     else if (c.kind === 'slide') buildSlide(ctx, cs);
-    else if (c.kind === 'hang') buildHang(ctx, cs);
+    else if (c.kind === 'hang') (ctx.hangAlongZ ? buildHangZ : buildHang)(ctx, cs);
     else if (c.kind === 'lid') buildLid(ctx, cs);
     else if (c.kind === 'tray') buildTray(ctx, cs);
     else if (c.kind === 'flap') buildFlap(ctx, cs);
@@ -3005,6 +3258,64 @@ export function createScene(container, callbacks = {}) {
     seg(apex, rz, bar, rz - hw / 2);
     seg(apex, rz, bar, rz + hw / 2);
     seg(bar, rz - hw / 2, bar, rz + hw / 2);
+  }
+
+  // The hanging space of a コーナーハンガーラック's side arm (design 2026-11-18 §3): its rail runs along z, from the back
+  // to the front, in the middle of the arm (x), and the hangers on it lie in the x–y plane. Otherwise as buildHang: the
+  // top row hangs from the frame's own rail (ctx.railAt), it opens like a shelf, its front is the arm's front.
+  function buildHangZ(ctx, cs) {
+    const { piece, zf, zIn } = ctx;
+    const c = cs.cell;
+    const framed = ctx.railAt?.(c) ?? null;
+    const ry = framed ?? c.y1 - 3.5;
+    const rx = (c.x0 + c.x1) / 2;
+    const len = zf - zIn;
+    const b = batchMap();
+    if (framed == null) {
+      const rr = clamp(len * 0.012, 0.6, 1.1);
+      b.get('rail').geometry(unitCyl, placeM(rx, ry, (zIn + zf) / 2, rr, len, rr, Math.PI / 2, 0, 0));
+      for (const z of [zIn + 0.4, zf - 0.4]) b.get('rail').box(rx - rr * 1.7, ry - rr * 1.7, z - 0.4, rx + rr * 1.7, ry + rr * 1.7, z + 0.4);
+    }
+    const hw = Math.min(40, c.x1 - c.x0 - 4);
+    const drop = Math.min(19, c.y1 - c.y0 - 5);
+    if (hw >= 8 && drop >= 7 && len >= 8) {
+      const n = clamp(Math.round(len / 24), 2, 4);
+      for (let i = 0; i < n; i++) addWireHangerX(b.get('wire'), zIn + len * (0.22 + (0.56 * i) / (n - 1)), ry, rx, hw, drop);
+    }
+    flushMover(ctx, cs, b.map, piece.root, { rail: 'inside', wire: 'inside' });
+    cs.keepHit = true;
+    cs.front.set(((c.x0 + c.x1) / 2) * CM, ((c.y0 + c.y1) / 2) * CM, zf * CM);
+    cs.glowPos.set(((c.x0 + c.x1) / 2) * CM, ((c.y0 + c.y1) / 2) * CM, (zf + 0.06) * CM);
+    cs.volumeBox = [c.x0 + 0.5, c.y0 + 0.3, zIn + 0.4, c.x1 - 0.5, c.y1 - 0.5, zf - 0.4];
+  }
+
+  // addWireHanger turned a quarter: hooked over a rail along z at (rx, ry), the hanger in the x–y plane at z.
+  function addWireHangerX(b, z, ry, rx, hw, drop) {
+    const r = 0.24;
+    const seg = (y0, x0, y1, x1) => {
+      const len = Math.hypot(y1 - y0, x1 - x0);
+      if (len > 1e-3) b.geometry(wireCyl, placeM((x0 + x1) / 2, (y0 + y1) / 2, z, r, len + r, r, 0, 0, Math.atan2(-(x1 - x0), y1 - y0)));
+    };
+    const hr = 1.9;
+    const a0 = -0.6;
+    let py = ry + hr * Math.sin(a0);
+    let px = rx + hr * Math.cos(a0);
+    for (let k = 1; k <= 6; k++) {
+      const a = a0 + (k / 6) * (Math.PI + 1.2);
+      const ny = ry + hr * Math.sin(a);
+      const nx = rx + hr * Math.cos(a);
+      seg(py, px, ny, nx);
+      py = ny;
+      px = nx;
+    }
+    const neck = ry - hr - 2.2;
+    seg(py, px, neck, rx);
+    const apex = neck - 1.2;
+    seg(neck, rx, apex, rx);
+    const bar = ry - drop;
+    seg(apex, rx, bar, rx - hw / 2);
+    seg(apex, rx, bar, rx + hw / 2);
+    seg(bar, rx - hw / 2, bar, rx + hw / 2);
   }
 
   // A lid lifted around its back edge (~100°). In a lidbox the top row's lids are the box's lid, a little larger than
@@ -4151,6 +4462,8 @@ export function createScene(container, callbacks = {}) {
   // the top), the top rail across the width at the top of the hanging space, wire shelves for shelf compartments;
   // painted metal in the furniture colour.
   function buildHangerRack(S) {
+    const look = model.lookOf(S.f);                         // ハンガーラックの形 (design 2026-11-18); null: as shipped
+    if (look) return buildHangerLook(S, look);
     const { B, W, D, H, m, cells } = S;
     const part = model.furnitureParts(S.f)[0];
     const zb = -D / 2;
@@ -4192,6 +4505,250 @@ export function createScene(container, callbacks = {}) {
       }
     }
     addCompartments(partCtx(S, part, partDepth(part), { railZ: 0, railAt: (c) => (c.row === 0 ? railY : null) }), cells);
+    return contact;
+  }
+
+  // ハンガーラックの形 (design 2026-11-18 §3): a rack whose preset has a look gets the frame of that look; its cells
+  // are a ハンガーラック's (buildHang, buildShelf: the rail of the top row is the frame's own, ctx.railAt). Returns the
+  // contact-shadow footprints. piece.hangerLook tells the tests what was built (debugHangers).
+  function buildHangerLook(S, look) {
+    if (look === 'aframe') return buildAFrameRack(S);
+    if (look === 'tension') return buildTensionRack(S);
+    if (look === 'wall') return buildWallHanger(S);
+    if (look === 'corner') return buildCornerRack(S, model.cornerArm(S.f));
+    return buildCoverRack(S);
+  }
+
+  // How far a wire hanger's hook (addWireHanger, addWireHangerX) stands above its rail: a frame's own top rail sits at
+  // least this far under the piece's top, so the piece is drawn within its height.
+  const HOOK_UP = 2.4;
+
+  // A pipe or rod from (x, y0, z0) to (x, y1, z1) in the y–z plane: the legs of an A, a wall bracket's brace.
+  function rodYZ(b, x, y0, z0, y1, z1, r) {
+    const len = Math.hypot(y1 - y0, z1 - z0);
+    if (len > 1e-3) b.geometry(unitCyl, placeM(x, (y0 + y1) / 2, (z0 + z1) / 2, r, len, r, Math.atan2(z1 - z0, y1 - y0), 0, 0));
+  }
+  const rodX = (b, z, xa, xb, y, r) => b.geometry(unitCyl, placeM((xa + xb) / 2, y, z, r, Math.abs(xb - xa), r, 0, 0, Math.PI / 2));
+  const rodZ = (b, x, za, zb, y, r) => b.geometry(unitCyl, placeM(x, y, (za + zb) / 2, r, Math.abs(zb - za), r, Math.PI / 2, 0, 0));
+
+  // A型ハンガーラック: each side frame two round legs from the apex (the top rail) down to the floor, splayed to the
+  // front and the back, with a spreader low between them; the top rail joins the apexes. A lower hanging row gets a
+  // bar across each A at its rail; a shelf row a board as deep as the A is wide there.
+  function buildAFrameRack(S) {
+    const { B, W, D, H, m, cells } = S;
+    const part = model.furnitureParts(S.f)[0];
+    const r = clamp(m.side * 0.42, 0.8, 1.8);              // leg radius
+    const xs = [-W / 2 + r * 1.3, W / 2 - r * 1.3];         // the apex knobs (r × 1.3) inside the width
+    const railY = H - Math.max(r * 1.3, m.top / 2, HOOK_UP); // the apex and the top rail; the hangers' hooks under H
+    const foot = Math.max(0, D / 2 - r * 1.2);              // the legs' feet, in front and behind
+    const half = (y) => foot * clamp((railY - y) / railY, 0, 1);   // half the A's width (leg axes) at y
+    const spread = clamp(H * 0.12, 6, 30);                  // the spreader's height
+    const contact = [];
+    for (const x of xs) {
+      for (const s of [-1, 1]) {
+        rodYZ(B('wood'), x, r, s * foot, railY, 0, r);       // from r up, so the tilted end stays above the floor
+        B('foot').geometry(unitCyl, placeM(x, 0.3, s * foot, r * 1.2, 0.6, r * 1.2));
+        contact.push({ x0: x - 2.5, z0: s * foot - 2.5, x1: x + 2.5, z1: s * foot + 2.5, inset: 0.8, out: 4 });
+      }
+      rodZ(B('wood'), x, -half(spread), half(spread), spread, r * 0.75);
+      B('wood').geometry(unitSphere, placeM(x, railY, 0, r * 1.3, r * 1.3, r * 1.3));
+    }
+    rodX(B('wood'), 0, xs[0], xs[1], railY, r);
+    const levels = [];
+    for (const c of cells) {
+      if (c.kind === 'hang' && c.row > 0) {
+        const y = c.y1 - 3.5;
+        for (const x of xs) rodZ(B('wood'), x, -half(y), half(y), y, r * 0.7);
+      } else if (c.kind === 'shelf') {
+        const hz = half(c.y0) - r;
+        if (hz < 2) continue;
+        B('wood').box(xs[0], c.y0 - 1.5, -hz, xs[1], c.y0, hz);
+        levels.push(c.y0);
+      }
+    }
+    S.piece.hangerLook = { look: 'aframe', railY, foot, levels };
+    addCompartments(partCtx(S, part, partDepth(part), { railZ: 0, railAt: (c) => (c.row === 0 ? railY : null) }), cells);
+    return contact;
+  }
+
+  // 突っ張りハンガーラック: a pole at each side from a pad on the floor to a pad on the ceiling (the top of the piece), with
+  // the collar that presses it in; no base, no feet. Each hanging row's rail runs between the poles (buildHang draws
+  // it with its brackets), each shelf is a wire shelf on a bracket at each pole.
+  function buildTensionRack(S) {
+    const { B, W, D, H, m, cells } = S;
+    const part = model.furnitureParts(S.f)[0];
+    const r = clamp(m.side * 0.5, 1, 2);                    // pole radius
+    const pad = clamp(m.bottom * 0.4, 1, 2.2);              // the pads at the floor and at the ceiling
+    const pr = Math.min(r * 2, D / 2, W / 4);
+    const xs = [-W / 2 + pr, W / 2 - pr];                   // the pads inside the width
+    const contact = [];
+    for (const x of xs) {
+      B('pipe').geometry(unitCyl, placeM(x, H / 2, 0, r, H - 2 * pad, r));
+      B('foot').geometry(unitCyl, placeM(x, pad / 2, 0, pr, pad, pr));
+      B('foot').geometry(unitCyl, placeM(x, H - pad / 2, 0, pr, pad, pr));
+      const cy = H - pad - clamp(H * 0.06, 6, 16);          // the collar that presses the pole in
+      B('pipe').geometry(unitCyl, placeM(x, cy, 0, r * 1.3, 4, r * 1.3));
+      contact.push({ x0: x - pr - 1, z0: -pr - 1, x1: x + pr + 1, z1: pr + 1, inset: 0.8, out: 4 });
+    }
+    const levels = [];
+    for (const c of cells) {
+      if (c.kind !== 'shelf') continue;
+      const z0 = -D / 2 + 0.5, z1 = D / 2 - 0.5;
+      wireShelf(B('pipe'), c.x0, c.x1, z0, z1, c.y0, 1.5);
+      for (const x of xs) B('pipe').box(x - r * 0.7, c.y0 - 4, z0 + 1, x + r * 0.7, c.y0 - 1.5, z1 - 1);
+      levels.push(c.y0);
+    }
+    S.piece.hangerLook = { look: 'tension', pads: [[0, pad], [H - pad, H]], levels };
+    addCompartments(partCtx(S, part, partDepth(part), { railZ: 0 }), cells);
+    return contact;
+  }
+
+  // 壁付けハンガー (a wall piece): two brackets — a plate screwed to the wall, an arm out to the bar, a brace under the
+  // arm — and the bar across the width, which is the top row's rail.
+  function buildWallHanger(S) {
+    const { B, W, D, H, m, cells } = S;
+    const part = model.furnitureParts(S.f)[0];
+    const zb = -D / 2;
+    const plate = clamp(m.back, 0.5, 1.5);
+    const rr = clamp(W * 0.012, 0.8, 1.3);                  // the bar
+    const ry = H - Math.max(rr + 0.8, m.top + 0.5, HOOK_UP);
+    const rz = 0;                                           // the bar, half the depth from the wall
+    const pw = clamp(W * 0.02, 1.2, 2);                     // half a bracket's width
+    const bx = [-W / 2 + pw, W / 2 - pw];
+    for (const x of bx) {
+      B('pipe').box(x - pw, 0, zb, x + pw, H, zb + plate);
+      B('pipe').box(x - 0.6, ry - 1.2, zb + plate, x + 0.6, ry + 1.2, rz + rr + 0.6);
+      rodYZ(B('pipe'), x, Math.min(1.5, H / 4), zb + plate, ry - 1.2, lerp(zb + plate, rz, 0.75), 0.45);
+      for (const y of [H * 0.22, H * 0.78]) B('metal').geometry(unitCyl, placeM(x, y, zb + plate + 0.1, 0.45, 0.25, 0.45, Math.PI / 2, 0, 0));
+    }
+    rodX(B('pipe'), rz, -W / 2 + 0.3, W / 2 - 0.3, ry, rr);
+    S.piece.hangerLook = { look: 'wall', bar: { y: ry, z: rz }, brackets: bx };
+    addCompartments(partCtx(S, part, partDepth(part), { railZ: rz, railAt: (c) => (c.row === 0 ? ry : null) }), cells);
+    return [];
+  }
+
+  // コーナーハンガーラック (model.cornerArm): posts round the L, the L's outline at the top, a rail along the middle of
+  // each arm (the back arm's across the width, the side arm's from the back to the front), a wire shelf on each arm
+  // for a shelf row, adjuster feet. Each arm's cells get their own front: the side arm's is the piece's front, the
+  // back arm's the arm's front (arm.z1); the side arm's hanging spaces run along z (buildHangZ).
+  function buildCornerRack(S, arm) {
+    const { B, W, D, H, m, cells } = S;
+    const part = model.furnitureParts(S.f)[0];
+    const zb = -D / 2, zf = D / 2;
+    const r = clamp(m.side * 0.5, 0.7, 1.4);
+    const railY = H - Math.max(r, m.top / 2, HOOK_UP);
+    const foot = clamp(m.bottom * 0.3, 1, 2.5);
+    const fr = r * 1.5;                                     // the feet; the outer posts stand this far in
+    const xL = -W / 2 + fr, xR = W / 2 - fr, xI = arm.x1 - r;
+    const zB = zb + fr, zF = zf - fr, zI = arm.z1 - r;
+    const posts = [[xL, zB], [xR, zB], [xR, zI], [xI, zI], [xI, zF], [xL, zF]];   // round the L
+    const contact = [];
+    for (const [x, z] of posts) {
+      B('pipe').geometry(unitCyl, placeM(x, (foot + railY) / 2, z, r, railY - foot, r));
+      B('pipe').geometry(unitSphere, placeM(x, railY, z, r, r, r));
+      B('foot').geometry(unitCyl, placeM(x, foot / 2, z, fr, foot, fr));
+      contact.push({ x0: x - 2.5, z0: z - 2.5, x1: x + 2.5, z1: z + 2.5, inset: 0.8, out: 4 });
+    }
+    posts.forEach(([x0, z0], i) => {
+      const [x1, z1] = posts[(i + 1) % posts.length];
+      if (z0 === z1) rodX(B('pipe'), z0, x0, x1, railY, r * 0.85);
+      else rodZ(B('pipe'), x0, z0, z1, railY, r * 0.85);
+    });
+    const backZ = (zb + arm.z1) / 2, sideX = (-W / 2 + arm.x1) / 2;   // the rails, in the middle of the arms
+    rodX(B('pipe'), backZ, xL, xR, railY, r);
+    rodZ(B('pipe'), sideX, zB, zF, railY, r);
+    const levels = [];
+    for (const c of cells) {
+      if (c.kind !== 'shelf') continue;
+      if (c.col === 0) wireShelf(B('pipe'), -W / 2 + 0.3, arm.x1 - 0.3, zb + 0.3, zf - 0.3, c.y0, 1.5);
+      else wireShelf(B('pipe'), c.x0 - (c.col === 1 ? m.divider - 0.3 : 0), c.x1 + 0.3 * (c.col === c.colCount - 1), zb + 0.3, arm.z1 - 0.3, c.y0, 1.5);
+      levels.push(c.y0);
+    }
+    S.piece.hangerLook = { look: 'corner', arm: { ...arm }, rails: { backZ, sideX, y: railY }, posts: posts.length, levels: [...new Set(levels)] };
+    const z = partDepth(part);
+    const railAt = (c) => (c.row === 0 ? railY : null);
+    const side = partCtx(S, part, { zf, zIn: arm.z1 }, { railAt, hangAlongZ: true });
+    const back = partCtx(S, part, { zf: arm.z1, zIn: z.zIn }, { railAt, railZ: backZ });
+    for (const c of cells) if (c.kind !== 'void') addCompartment(c.col === 0 ? side : back, c);
+    return contact;
+  }
+
+  // カバー付きハンガーラック: a pipe frame inside (a post in each corner, the top rail, a wire shelf for a shelf row, feet
+  // that show under the cover), the fabric cover round the top, the sides and the back with zippers down its front
+  // edges and along the top, and its front: one panel that every cell opens (makeGroup), rolled up to a roll under the
+  // top while any of them is open.
+  const COVER_KEEP = 0.07;          // the part of the front panel left hanging when it is rolled up
+  function buildCoverRack(S) {
+    const { B, W, D, H, m, cells, piece } = S;
+    const part = model.furnitureParts(S.f)[0];
+    const zb = -D / 2, zf = D / 2;
+    const ft = 0.3;                                         // the fabric
+    const y0 = clamp(m.bottom * 0.6, 1.5, 4);               // the cover's hem; the feet show under it
+    const r = clamp(m.side * 0.45, 0.6, 1.1);
+    const railY = H - ft - r - 1.2;
+    const px = [-W / 2 + ft + r + 0.4, W / 2 - ft - r - 0.4];
+    const pz = [zb + ft + r + 0.4, zf - ft - r - 0.4];
+    const contact = [];
+    for (const x of px) {
+      for (const z of pz) {
+        B('pipe').geometry(unitCyl, placeM(x, (y0 + railY) / 2, z, r, railY - y0, r));
+        B('foot').geometry(unitCyl, placeM(x, y0 / 2, z, r * 1.4, y0, r * 1.4));
+        contact.push({ x0: x - 2.5, z0: z - 2.5, x1: x + 2.5, z1: z + 2.5, inset: 0.8, out: 4 });
+      }
+      rodZ(B('pipe'), x, pz[0], pz[1], railY, r);
+    }
+    rodX(B('pipe'), 0, px[0], px[1], railY, r);
+    const levels = [];
+    for (const c of cells) {
+      if (c.kind !== 'shelf') continue;
+      wireShelf(B('pipe'), c.x0, c.x1, pz[0] - r, pz[1] + r, c.y0, 1.5);
+      levels.push(c.y0);
+    }
+    // the cover
+    B('fabric')
+      .box(-W / 2, H - ft, zb, W / 2, H, zf)
+      .box(-W / 2, y0, zb, -W / 2 + ft, H - ft, zf)
+      .box(W / 2 - ft, y0, zb, W / 2, H - ft, zf)
+      .box(-W / 2 + ft, y0, zb, W / 2 - ft, H - ft, zb + ft);
+    const zt = 0.35;                                        // the zippers' tape
+    B('zip')
+      .box(-W / 2 - 0.05, y0, zf - 0.7, -W / 2 + zt, H - ft, zf + 0.05)
+      .box(W / 2 - zt, y0, zf - 0.7, W / 2 + 0.05, H - ft, zf + 0.05)
+      .box(-W / 2 + zt, H - zt, zf - 0.7, W / 2 - zt, H + 0.05, zf + 0.05);
+    // the front panel hangs from the top (its geometry from y = −hp to 0 in its group), the roll at its hem
+    const hp = H - ft - y0;
+    const front = new THREE.Group();
+    front.position.set(0, (H - ft) * CM, (zf - ft) * CM);
+    piece.root.add(front);
+    const panel = new THREE.Group();
+    front.add(panel);
+    const sheet = batchMap();
+    sheet.get('fabric').box(-W / 2 + ft, -hp, 0, W / 2 - ft, 0, ft);
+    sheet.get('zip').box(-0.4, -hp, ft, 0.4, -0.6, ft + 0.08);   // the middle zipper down the front
+    flushBody(piece, sheet.map, panel);
+    const roll = new THREE.Group();
+    front.add(roll);
+    const tube = batchMap();
+    tube.get('fabric').geometry(unitCyl, placeM(0, 0, 0, 1, W - 2 * ft - 1, 1, 0, 0, Math.PI / 2));
+    flushBody(piece, tube.map, roll);
+    const pose = (k) => {
+      const keep = 1 - (1 - COVER_KEEP) * k;
+      const rr = 0.7 + 2.6 * k;                             // the roll grows as the panel winds onto it
+      panel.scale.y = keep;
+      roll.scale.set(1, rr, rr);
+      roll.position.set(0, (-hp * keep + rr * 0.35) * CM, (ft + rr) * CM);
+      cover.k = k;
+    };
+    const cover = { k: 0, hp, y0, keep: COVER_KEEP, front, panel, roll };
+    pose(0);
+    addCompartments(partCtx(S, part, partDepth(part), { railZ: 0, railAt: (c) => (c.row === 0 ? railY : null) }), cells);
+    const group = makeGroup(front, pose);
+    for (const cs of piece.cellList) {
+      joinGroup(cs, group);
+      cs.amount = 1;
+    }
+    piece.extent.z1 = Math.max(piece.extent.z1, zf + 3.4 * 2);
+    piece.hangerLook = { look: 'cover', cover, railY, levels };
     return contact;
   }
 
@@ -4995,9 +5552,12 @@ export function createScene(container, callbacks = {}) {
       const hit = isHit(p);
       let target;
       // a box in a compartment stands under its support's label: it is named only as a search hit (view mode) or
-      // while it is selected (edit mode)
-      if (p.cellId) target = (mode === 'edit' ? p.id === editSelectedId : hit && p.id !== focusedId) ? 1 : 0;
-      else if (mode === 'edit') target = 1;
+      // while it is selected (edit mode: its label is where it is taken, the support's front covering it)
+      if (roomPart()) target = 0;
+      else if (p.cellId) target = (mode === 'edit' ? p.id === editSelectedId : hit && p.id !== focusedId) ? 1 : 0;
+      // any other piece selected in edit mode drops its label: its handles stand around it where the label would
+      // cover them, and the panel names it
+      else if (mode === 'edit') target = p.id === editSelectedId ? 0 : 1;
       else if (focusedId) target = hit && p.id !== focusedId ? 1 : 0;
       else target = searching && !hit ? 0.45 : 1;
       if (p.labelTarget !== target) {
@@ -5252,6 +5812,8 @@ export function createScene(container, callbacks = {}) {
     if (problem) return true;
     // in the way of a door that opens into the room (design 2026-11-12)
     if (model.swingBlocked(f, room, furnitureById)) return true;
+    // (and, under a sloped ceiling, when its top is above the ceiling over it: design 2026-11-11 §1)
+    if (room && model.shapedCeiling(room) && model.hitsCeiling(f, room, furnitureById)) return true;
     return pieceList.some((q) => model.conflicts(f, q.data, furnitureById));
   }
 
@@ -5315,6 +5877,8 @@ export function createScene(container, callbacks = {}) {
     const f = mode === 'view' && focusedId ? pieces.get(focusedId) : null;
     const t = now();
     _hides.clear();
+    // 編集モード's 部屋 (design 2026-11-19): every piece is a faint ghost, out of the way of the room's handles and taps
+    if (roomPart()) for (const p of pieceList) _hides.add(p);
     const home = f?.cellId ? f.support : null;
     if (f) for (const p of pieceList) if (p !== f && p.support !== f && p !== home && occludes(p, f, camPos)) _hides.add(p);
     for (const p of pieceList) {
@@ -6033,6 +6597,9 @@ export function createScene(container, callbacks = {}) {
       w.full.visible = !cut;
       w.stub.visible = cut;
     }
+    // a sloped ceiling shows only to a camera below the flat ceiling's height: from above it the room stays open, as
+    // a room without slopes is (from below the plane of a slope but outside the room it would hide the room)
+    if (roomRes.ceiling) roomRes.ceiling.visible = !top && camera.position.y < roomRes.H * CM;
   }
 
   // ---------------------------------------------------------------------------------- picking
@@ -6054,10 +6621,10 @@ export function createScene(container, callbacks = {}) {
     return true;
   }
 
-  function pick(cx, cy) {
+  function pick(cx, cy, labels = true) {
     if (!setRay(cx, cy)) return null;
     hitList.length = 0;
-    raycaster.intersectObjects(labelSprites, false, hitList);
+    if (labels) raycaster.intersectObjects(labelSprites, false, hitList);
     for (const h of hitList) {
       const p = pieces.get(h.object.userData.fid);
       if (p && labelShown(p) && shown(p.root)) return { fid: p.id, cellId: null, part: 'label', point: h.point.clone() };
@@ -6106,15 +6673,55 @@ export function createScene(container, callbacks = {}) {
     } else {
       tap = null;
       if (drag && !drag.started) endDrag(false);
+      if (grab && !grab.started) endGrab(false);
+      if (hdrag) {
+        // a second finger drops the handle; the controls never saw the first, so the camera waits for both to lift
+        endHandleDrag(false);
+        controls.enabled = false;
+        controlsHeld = true;
+      }
     }
-    if (mode === 'edit' && pointers.size === 1 && tap?.ok && editSelectedId && !drag && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-      const hit = pick(e.clientX, e.clientY);
-      if (hit && hit.fid === editSelectedId) armDrag(e, hit.point);
+    if (mode !== 'edit' || pointers.size !== 1 || !tap?.ok || drag || grab || hdrag || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // a handle of the selected piece first, then the picked door or window, then the selected piece (design 2026-11-18)
+    // (the label of a selected box in a compartment, where it is taken to move it, before its handles)
+    let hit = pick(e.clientX, e.clientY);
+    // another piece's label over the selected one (a box on a タンス, under the タンス's label) does not hide it
+    if (hit?.part === 'label' && hit.fid !== editSelectedId && editSelectedId) {
+      const body = pick(e.clientX, e.clientY, false);
+      if (body?.fid === editSelectedId) hit = body;
     }
+    const onLabel = hit && hit.part === 'label' && hit.fid === editSelectedId;
+    const key = editSelectedId && !onLabel ? pickHandle(e.clientX, e.clientY) : null;
+    if (key && armResize(e, key)) return;
+    const edge = !key && openingPick ? pickOpenHandle(e.clientX, e.clientY) : null;
+    if (edge && armOpening(e, edge)) return;
+    if (openingPick) {
+      const o = pickOpening(e.clientX, e.clientY);
+      if (o && o.id === openingPick && !(hit && !roomPart() && hit.point.distanceTo(raycaster.ray.origin) < o.d)) {
+        armOpening(e);
+        return;
+      }
+    }
+    // a handle of the room (no piece picked): its drag, not a tap or the camera
+    // (the tap stays: a press let go without moving is a tap on what lies under the handle)
+    if (handlesActive()) {
+      const rh = handleAt(e.clientX, e.clientY, e.pointerType !== 'mouse');
+      if (rh && armHandle(e, rh)) return;
+    }
+    if (editSelectedId && hit && hit.fid === editSelectedId) armDrag(e, hit.point);
   }
 
   function onPointerMove(e) {
     if (tap && tap.id === e.pointerId && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP) tap = null;
+    if (hdrag && hdrag.pointerId === e.pointerId) {
+      moveHandle(e);
+      return;
+    }
+    if (grab && grab.pointerId === e.pointerId) {
+      if (grab.kind === 'resize') moveResize(e);
+      else moveOpening(e);
+      return;
+    }
     if (drag && drag.pointerId === e.pointerId) {
       moveDrag(e);
       return;
@@ -6122,8 +6729,32 @@ export function createScene(container, callbacks = {}) {
     if (e.pointerType === 'mouse' && !pointers.size) queueHover(e.clientX, e.clientY);
   }
 
+  function releaseControls() {
+    if (controlsHeld && !pointers.size) {
+      controlsHeld = false;
+      controls.enabled = true;
+    }
+  }
+
   function onPointerUp(e) {
     pointers.delete(e.pointerId);
+    releaseControls();
+    if (hdrag && hdrag.pointerId === e.pointerId) {
+      const started = hdrag.started;
+      endHandleDrag(started);
+      if (started) {
+        tap = null;
+        return;
+      }
+    }
+    if (grab && grab.pointerId === e.pointerId) {
+      const started = grab.started;
+      endGrab(true);
+      if (started) {
+        tap = null;
+        return;
+      }
+    }
     if (drag && drag.pointerId === e.pointerId) {
       const started = drag.started;
       endDrag(true);
@@ -6146,18 +6777,37 @@ export function createScene(container, callbacks = {}) {
 
   function onPointerCancel(e) {
     pointers.delete(e.pointerId);
+    releaseControls();
+    if (hdrag?.pointerId === e.pointerId) endHandleDrag(false);
     if (tap?.id === e.pointerId) tap = null;
+    if (grab && grab.pointerId === e.pointerId) endGrab(false);
     if (drag && drag.pointerId === e.pointerId) cancelDrag();
   }
 
   function onPointerLeave() {
-    if (!pointers.size && !drag) setCursor('');
+    if (!pointers.size && !drag && !grab && !hdrag) setCursor('');
   }
 
   function handleTap(x, y) {
+    if (mode === 'edit' && (pickHandle(x, y) || pickOpenHandle(x, y))) return; // (a tap on a handle keeps what is picked)
     const hit = pick(x, y);
     if (mode === 'edit') {
-      cb.onEditSelect?.(hit ? hit.fid : null);
+      // a door or window nearer than the piece under the pointer is picked (design 2026-11-18 §2); in 部屋 the pieces
+      // are faded and never in front
+      const o = pickOpening(x, y);
+      if (o && !(hit && !roomPart() && hit.point.distanceTo(raycaster.ray.origin) < o.d)) {
+        cb.onOpeningTap?.(o.id);
+        return;
+      }
+      // 辺の数字 (design 2026-11-20): in 部屋, a tap on an edge of the room (a wall's foot or top, a corner's upright)
+      if (roomPart() && handlesActive()) {
+        const edge = edgeAt(x, y);
+        if (edge) {
+          cb.onRoomEdgeTap?.({ ...edge, cx: x, cy: y });
+          return;
+        }
+      }
+      cb.onEditSelect?.(hit && !roomPart() ? hit.fid : null);
       return;
     }
     if (!hit) {
@@ -6209,10 +6859,26 @@ export function createScene(container, callbacks = {}) {
 
   function doHover() {
     hoverRaf = 0;
-    if (disposed || drag || pointers.size) return;
+    if (disposed || drag || grab || hdrag || pointers.size) return;
+    if (mode === 'edit' && editSelectedId && pickHandle(hoverX, hoverY)) {
+      setCursor('grab');
+      return;
+    }
+    const edge = mode === 'edit' && openingPick ? pickOpenHandle(hoverX, hoverY) : null;
+    if (edge) {
+      setCursor(edge === 'left' || edge === 'right' ? 'ew-resize' : 'ns-resize');
+      return;
+    }
+    // (the picked door or window is taken before the room's handles, as a press takes it)
+    if (handlesActive() && handleAt(hoverX, hoverY, false)) {
+      setCursor('grab');
+      return;
+    }
     const hit = pick(hoverX, hoverY);
     let cursor = '';
     if (hit) cursor = mode === 'edit' && hit.fid === editSelectedId ? 'grab' : 'pointer';
+    const o = mode === 'edit' ? pickOpening(hoverX, hoverY) : null;
+    if (o && !(hit && hit.point.distanceTo(raycaster.ray.origin) < o.d)) cursor = o.id === openingPick ? 'grab' : 'pointer';
     setCursor(cursor);
   }
 
@@ -6301,7 +6967,11 @@ export function createScene(container, callbacks = {}) {
       if (!spot) return;
     } else if (!drag.carries && !drag.floating) {
       for (const q of pieceList) {
-        if (q === p || !model.canHold(q.data, room)) continue;
+        // a top the piece is too big for is passed over (2026-11-19): the piece slides on the floor instead. Lifted
+        // onto a top, the grabbed point of a tall piece is far above it and the piece comes far toward the camera, so
+        // on a slanting view (a phone's) a small pull of a tall piece behind a desk read as "onto the desk", went red
+        // and back on release (the owner's 複製 that would not move).
+        if (q === p || !model.canHold(q.data, room) || !model.fitsOnTop(p.data, q.data)) continue;
         const hs = dimOf(q.data.height);
         const s = dragSpot(hs);
         if (!s || !model.pointOnTop(q.data, s.x, s.z)) continue;
@@ -6388,12 +7058,441 @@ export function createScene(container, callbacks = {}) {
   }
 
   function onKeyDown(e) {
-    if (e.key === 'Escape' && drag?.started) {
+    if (e.key === 'Escape' && grab?.started) {
+      e.stopPropagation();
+      endGrab(false);
+    } else if (e.key === 'Escape' && drag?.started) {
       e.stopPropagation();
       cancelDrag();
+    } else if (e.key === 'Escape' && hdrag?.started) {
+      e.stopPropagation();
+      endHandleDrag(false);
     }
   }
   globalThis.addEventListener?.('keydown', onKeyDown, true);
+
+
+  // ----------------------------------------------------- handles and doors/windows to grab (design 2026-11-18)
+  // §1: the selected piece shows a round handle on its right, left, front, back and top; pulling one stretches the
+  // piece on that side only (the opposite face stays), whole cm, shown at once (cb.onFurnitureResize: false when the
+  // size fields would refuse it, and the handle stops there), saved once when let go (cb.onFurnitureResizeEnd).
+  // §2: the door or window picked in the edit mode (setOpeningPick) is marked; grabbed, it slides along its wall (a
+  // window also up and down) as far as it goes (cb.onOpeningDrag), saved once when let go (cb.onOpeningDragEnd).
+  // (drawn over the name labels, renderOrder 50, which never hide a handle)
+  const HANDLE_KEYS = ['+x', '-x', '+z', '-z', '+y'];
+  const pieceHandleGroup = new THREE.Group();
+  pieceHandleGroup.visible = false;
+  pieceHandleGroup.renderOrder = 60;
+  const handleGeo = new THREE.SphereGeometry(1, 20, 14);
+  const pieceHandleMat = new THREE.MeshBasicMaterial({ color: 0x2c4f86, depthTest: false, depthWrite: false, transparent: true, toneMapped: false });
+  const handleRimMat = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, depthWrite: false, transparent: true, toneMapped: false });
+  const pieceHandles = new Map();
+  // one round handle (rim, dot and a larger hit sphere for a finger) under `parent`
+  function makeHandle(key, parent) {
+    const g = new THREE.Group();
+    const rim = new THREE.Mesh(handleGeo, handleRimMat);
+    rim.renderOrder = 60;
+    rim.raycast = noRaycast;
+    const dot = new THREE.Mesh(handleGeo, pieceHandleMat);
+    dot.scale.setScalar(0.72);
+    dot.renderOrder = 61;
+    dot.raycast = noRaycast;
+    // the hit area: a sphere a bit larger than the handle, for a finger
+    const hit = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ visible: false }));
+    hit.scale.setScalar(1.6);
+    hit.userData.handle = key;
+    g.add(rim, dot, hit);
+    parent.add(g);
+    return g;
+  }
+  for (const key of HANDLE_KEYS) pieceHandles.set(key, makeHandle(key, pieceHandleGroup));
+  scene.add(pieceHandleGroup);
+  const handleHits = [...pieceHandles.values()].map((g) => g.children[2]);
+  // §3 (2026-11-19): the picked door or window has a handle on its left, right and top edge (a window also on its
+  // bottom one); pulled, that edge moves along the wall or up and down, the opposite one stays (cb.onOpeningDrag with
+  // { edge, at }), as far as it goes, saved once when let go (cb.onOpeningDragEnd).
+  const OPEN_EDGES = ['left', 'right', 'top', 'bottom'];
+  const openHandleGroup = new THREE.Group();
+  openHandleGroup.visible = false;
+  openHandleGroup.renderOrder = 60;
+  const openHandles = new Map(OPEN_EDGES.map((key) => [key, makeHandle(key, openHandleGroup)]));
+  scene.add(openHandleGroup);
+  const openHandleHits = [...openHandles.values()].map((g) => g.children[2]);
+  let coarsePointer = false;
+  try { coarsePointer = !!globalThis.matchMedia?.('(pointer: coarse)')?.matches; } catch { /* no media queries */ }
+
+  const openMarkMat = new THREE.MeshBasicMaterial({ color: 0x2c4f86, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false });
+  const openMarkLineMat = new THREE.LineBasicMaterial({ color: 0x2c4f86, depthTest: false, transparent: true, toneMapped: false });
+  let openingPick = null;   // the id of the picked door or window
+  let openMark = null;      // { group, wall, geos }
+  let grab = null;          // { kind: 'resize' | 'opening', … } while a handle or a door/window is held
+
+  const _hv = new THREE.Vector3();
+
+  // The local points of the handles of piece data f (cm, from its bottom centre) and their outward axes.
+  function handleSpots(f) {
+    const w = dimOf(f.width), d = dimOf(f.depth), h = dimOf(f.height);
+    return {
+      '+x': { at: [w / 2, h / 2, 0], axis: [1, 0, 0], size: 'width' },
+      '-x': { at: [-w / 2, h / 2, 0], axis: [-1, 0, 0], size: 'width' },
+      '+z': { at: [0, h / 2, d / 2], axis: [0, 0, 1], size: 'depth' },
+      '-z': { at: [0, h / 2, -d / 2], axis: [0, 0, -1], size: 'depth' },
+      '+y': { at: [0, h, 0], axis: [0, 1, 0], size: 'height' },
+    };
+  }
+
+  function handlePiece() {
+    if (mode !== 'edit' || !editSelectedId || (drag && drag.started) || grab?.kind === 'opening') return null;
+    const p = pieces.get(editSelectedId);
+    return p && !p.ghost && shown(p.root) ? p : null;
+  }
+
+  // Puts the handles on the selected piece, each as big on screen wherever it is (14 px across, 20 px on a touch
+  // screen) and a little outside its side, so that on a piece small on screen they do not cover each other (the back
+  // one goes up behind it, the right one to its right); or hides them.
+  const _ha = new THREE.Vector3();
+  const _hc = new THREE.Vector3();
+  // Where handle `key` of piece p sits before it is pushed outside its side (world, into out). None sits over the
+  // middle of a face, where a piece is taken to move it: a side the camera sees has its handle at its foot (on the
+  // floor in front of it), a side turned away at its top edge (above the piece on screen), and the top one over the
+  // top corner farthest from the camera.
+  const _hl = new THREE.Vector3();
+  function handleBase(p, key, s, out) {
+    const f = p.data;
+    const w = dimOf(f.width), d = dimOf(f.depth), h = dimOf(f.height);
+    p.root.updateMatrixWorld();
+    p.root.worldToLocal(_hl.copy(camera.position)).divideScalar(CM);
+    if (key === '+y') out.set(_hl.x >= 0 ? -w / 2 : w / 2, h, _hl.z >= 0 ? -d / 2 : d / 2);
+    else {
+      const seen = key[1] === 'x' ? (key[0] === '+' ? _hl.x > w / 2 : _hl.x < -w / 2) : (key[0] === '+' ? _hl.z > d / 2 : _hl.z < -d / 2);
+      out.set(s.at[0], seen ? 0 : h, s.at[2]);
+    }
+    return p.root.localToWorld(out.multiplyScalar(CM));
+  }
+
+  function updateHandles() {
+    const p = handlePiece();
+    pieceHandleGroup.visible = !!p;
+    if (!p) return;
+    const spots = handleSpots(p.data);
+    const px = coarsePointer ? 10 : 7;
+    const perPx = (2 * Math.tan((camera.fov * DEG) / 2)) / Math.max(1, viewH);
+    for (const key of HANDLE_KEYS) {
+      const g = pieceHandles.get(key);
+      const s = spots[key];
+      handleBase(p, key, s, _hv);
+      const w = Math.max(0.0012, _hv.distanceTo(camera.position) * perPx); // world size of one screen px there
+      _ha.set(...s.axis).applyQuaternion(p.root.quaternion);
+      _hc.subVectors(camera.position, _hv).normalize();
+      // a handle pointing (almost) at the camera is left out: pulled, a few px would be tens of cm (the top view's top)
+      const along = Math.abs(_ha.dot(_hc));
+      g.visible = along < 0.9;
+      // pushed out (px + 6) screen px however much the camera foreshortens the axis, so it clears the piece's outline
+      _hv.addScaledVector(_ha, (w * (px + 6)) / Math.sqrt(Math.max(0.19, 1 - along * along)));
+      g.position.copy(_hv);
+      g.scale.setScalar(w * px);
+    }
+    pieceHandleMat.color.copy(aiColor);
+  }
+
+  // The handle under the pointer, or null.
+  function pickHandle(cx, cy) {
+    if (!pieceHandleGroup.visible || !setRay(cx, cy)) return null;
+    pieceHandleGroup.updateMatrixWorld(true);
+    hitList.length = 0;
+    raycaster.intersectObjects(handleHits, false, hitList);
+    const h = hitList.find((x) => x.object.parent.visible);
+    return h ? h.object.userData.handle : null;
+  }
+
+  // Where along the line through o (world) in direction a (unit) the pointer ray comes closest, in cm from o; null
+  // when the ray runs along the line.
+  function alongAxis(o, a) {
+    const r = raycaster.ray;
+    _hv.subVectors(o, r.origin);
+    const b = a.dot(r.direction);
+    const den = 1 - b * b;
+    if (den < 1e-4) return null;
+    const dd = a.dot(_hv);
+    const e = r.direction.dot(_hv);
+    return ((b * e - dd) / den) / CM;
+  }
+
+  function armResize(e, key) {
+    const p = pieces.get(editSelectedId);
+    if (!p) return false;
+    const s = handleSpots(p.data)[key];
+    const origin = handleBase(p, key, s, new THREE.Vector3());
+    const axis = new THREE.Vector3(...s.axis).applyQuaternion(p.root.quaternion).normalize();
+    if (!setRay(e.clientX, e.clientY)) return false;
+    const s0 = alongAxis(origin, axis);
+    if (s0 == null) return false;
+    const f = p.data;
+    grab = {
+      kind: 'resize', id: p.id, key, size: s.size, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, started: false,
+      origin, axis, s0, base: dimOf(f[s.size]), x: numOf(f.x), z: numOf(f.z), last: dimOf(f[s.size]),
+    };
+    cb.onGrabStart?.();
+    controls.enabled = false;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+    return true;
+  }
+
+  // The change that gives the held piece `size` cm on the held side, its other side where it was.
+  function resizePatch(size, g = grab) {
+    if (g.size === 'height') return { height: size };
+    const shift = (size - g.base) / 2;
+    return { [g.size]: size, x: Math.round((g.x + g.axis.x * shift) * 10) / 10, z: Math.round((g.z + g.axis.z * shift) * 10) / 10 };
+  }
+
+  function moveResize(e) {
+    const g = grab;
+    if (!g.started) {
+      if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < DRAG_SLOP) return;
+      g.started = true;
+      tap = null;
+      fly.active = false;
+      setCursor('grabbing');
+    }
+    if (!setRay(e.clientX, e.clientY)) return;
+    const s = alongAxis(g.origin, g.axis);
+    if (s == null) return;
+    g.want = Math.max(1, Math.round(g.base + s - g.s0));
+    // one move a frame (each redraws the piece)
+    if (!g.raf) g.raf = requestAnimationFrame(() => {
+      if (grab === g) {
+        g.raf = 0;
+        sendResize();
+      }
+    });
+  }
+
+  // The held side as far toward the size wanted as the size fields let it go: 1 cm at a time from the size shown, so
+  // it stops at the first wall, ceiling or neighbour on the way (and a fast pull past one does not jump it).
+  function sendResize() {
+    const g = grab;
+    if (!g || g.kind !== 'resize') return;
+    if (g.raf) cancelAnimationFrame(g.raf);
+    g.raf = 0;
+    const want = g.want ?? g.last;
+    const step = want > g.last ? 1 : -1;
+    let at = g.last;
+    while (at !== want && cb.onFurnitureResize?.(g.id, resizePatch(at + step))) at += step;
+    g.last = at;
+    requestRender();
+  }
+
+  // ---- doors and windows
+  // The picked door or window as the room places it, with its wall, or null.
+  function pickedPlaced() {
+    if (!openingPick || !roomRes?.openings) return null;
+    for (const list of roomRes.openings.values()) {
+      const p = list.find((q) => q.id === openingPick);
+      if (p) return p;
+    }
+    return null;
+  }
+
+  function disposeMark() {
+    if (!openMark) return;
+    openMark.group.removeFromParent();
+    for (const geo of openMark.geos) geo.dispose();
+    openMark = null;
+  }
+
+  // The mark on the picked door or window: a tinted box through its wall with an outline drawn over everything.
+  function updateOpeningMark() {
+    disposeMark();
+    const p = mode === 'edit' ? pickedPlaced() : null;
+    if (!p) return;
+    const w = p.line;
+    const g = new THREE.Group();
+    g.position.set(w.a.x * CM, 0, w.a.z * CM);
+    g.rotation.y = Math.atan2(-w.uz, w.ux);
+    const y1 = Math.min(p.y1, roomRes.H ?? p.y1);
+    const len = p.s1 - p.s0, hgt = Math.max(1, y1 - p.y0), dep = WALL_T + 4;
+    const box = new THREE.BoxGeometry(len * CM, hgt * CM, dep * CM);
+    const edges = new THREE.EdgesGeometry(box);
+    const fill = new THREE.Mesh(box, openMarkMat);
+    const line = new THREE.LineSegments(edges, openMarkLineMat);
+    fill.raycast = noRaycast;
+    line.raycast = noRaycast;
+    fill.renderOrder = 18;
+    line.renderOrder = 19;
+    for (const o of [fill, line]) o.position.set(((p.s0 + p.s1) / 2) * CM, (p.y0 + hgt / 2) * CM, (2 - dep / 2) * CM);
+    g.add(fill, line);
+    roomGroup.add(g);
+    openMarkMat.color.copy(aiColor);
+    openMarkLineMat.color.copy(aiColor);
+    openMark = { group: g, wall: p.wall, geos: [box, edges] };
+  }
+
+  // The edge handles of the picked door or window (§3): on the room side of its wall, each pushed outside its edge by
+  // a few screen px (so the middle stays free to move it), as big on screen wherever it is; hidden with the mark (its
+  // wall cut away) and while the whole door or window is held.
+  const _ow = new THREE.Vector3();
+  function updateOpenHandles() {
+    const p = mode === 'edit' && !(grab?.kind === 'opening' && !grab.edge) ? pickedPlaced() : null;
+    const rec = p && roomRes?.walls.find((x) => x.name === p.wall);
+    openHandleGroup.visible = !!p && !rec?.cut;
+    if (!openHandleGroup.visible) return;
+    const w = p.line;
+    const door = model.OPENING_KINDS[p.kind]?.group === 'door';
+    const y1 = Math.min(p.y1, roomRes.H ?? p.y1);
+    const sm = (p.s0 + p.s1) / 2, ym = (p.y0 + y1) / 2;
+    const px = coarsePointer ? 10 : 7;
+    const perPx = (2 * Math.tan((camera.fov * DEG) / 2)) / Math.max(1, viewH);
+    const spots = { left: [p.s0, ym, -1, 0], right: [p.s1, ym, 1, 0], top: [sm, y1, 0, 1], bottom: [sm, p.y0, 0, -1] };
+    for (const key of OPEN_EDGES) {
+      const g = openHandles.get(key);
+      g.visible = !(key === 'bottom' && door);
+      if (!g.visible) continue;
+      const [sAt, yAt, du, dy] = spots[key];
+      // 3 cm out of the wall on the room side (the side the mark faces)
+      _ow.set((w.a.x + sAt * w.ux + 3 * w.nx) * CM, yAt * CM, (w.a.z + sAt * w.uz + 3 * w.nz) * CM);
+      const k = Math.max(0.0012, _ow.distanceTo(camera.position) * perPx);
+      _ow.x += du * w.ux * k * (px + 6);
+      _ow.z += du * w.uz * k * (px + 6);
+      _ow.y += dy * k * (px + 6);
+      g.position.copy(_ow);
+      g.scale.setScalar(k * px);
+    }
+    pieceHandleMat.color.copy(aiColor);
+  }
+
+  // The edge handle of the picked door or window under the pointer, or null.
+  function pickOpenHandle(cx, cy) {
+    if (mode !== 'edit' || !openHandleGroup.visible || !setRay(cx, cy)) return null;
+    openHandleGroup.updateMatrixWorld(true);
+    hitList.length = 0;
+    raycaster.intersectObjects(openHandleHits, false, hitList);
+    const h = hitList.find((x) => x.object.parent.visible);
+    return h ? h.object.userData.handle : null;
+  }
+
+  // Hidden while its wall is cut away (the camera is behind it).
+  function updateMarkShown() {
+    if (!openMark) return;
+    const rec = roomRes?.walls.find((x) => x.name === openMark.wall);
+    openMark.group.visible = !rec?.cut;
+  }
+
+  // The door or window the pointer ray meets first on a wall the view shows, nearer than any wall body in front of
+  // it: { id, d } (d: the distance along the ray, world units), or null. (Only in the edit mode.)
+  function pickOpening(cx, cy) {
+    if (mode !== 'edit' || !roomRes?.openings || !setRay(cx, cy)) return null;
+    const r = raycaster.ray;
+    let best = null;
+    for (const [wallId, list] of roomRes.openings) {
+      const rec = roomRes.walls.find((x) => x.name === wallId);
+      if (!rec || rec.cut) continue;
+      for (const p of list) {
+        const w = p.line;
+        const den = r.direction.x * w.nx + r.direction.z * w.nz;
+        if (Math.abs(den) < 1e-6) continue;
+        const t = ((w.a.x * CM - r.origin.x) * w.nx + (w.a.z * CM - r.origin.z) * w.nz) / den;
+        if (!(t > 0)) continue;
+        const x = (r.origin.x + r.direction.x * t) / CM, y = (r.origin.y + r.direction.y * t) / CM, z = (r.origin.z + r.direction.z * t) / CM;
+        const s = (x - w.a.x) * w.ux + (z - w.a.z) * w.uz;
+        if (s < p.s0 || s > p.s1 || y < p.y0 || y > Math.min(p.y1, roomRes.H ?? p.y1)) continue;
+        if (!best || t < best.d) best = { id: p.id, d: t };
+      }
+    }
+    if (!best) return null;
+    hitList.length = 0;
+    raycaster.intersectObjects(roomRes.blockers, false, hitList);
+    const wall = hitList.find((h) => shown(h.object));
+    return wall && wall.distance < best.d - WALL_T * 1.5 * CM ? null : best;
+  }
+
+  // The point where the pointer ray meets the wall of placed opening p, as cm along it and above the floor.
+  function onWall(p) {
+    const r = raycaster.ray, w = p.line;
+    const den = r.direction.x * w.nx + r.direction.z * w.nz;
+    if (Math.abs(den) < 1e-6) return null;
+    const t = ((w.a.x * CM - r.origin.x) * w.nx + (w.a.z * CM - r.origin.z) * w.nz) / den;
+    if (!(t > 0)) return null;
+    const x = (r.origin.x + r.direction.x * t) / CM, z = (r.origin.z + r.direction.z * t) / CM;
+    return { s: (x - w.a.x) * w.ux + (z - w.a.z) * w.uz, y: (r.origin.y + r.direction.y * t) / CM };
+  }
+
+  // `edge` (§3): one of OPEN_EDGES when its handle is held, else the whole door or window is moved. False when the
+  // pointer is not on its wall.
+  function armOpening(e, edge = null) {
+    const p = pickedPlaced();
+    if (!p || !setRay(e.clientX, e.clientY)) return false;
+    const at = onWall(p);
+    if (!at) return false;
+    const door = model.OPENING_KINDS[p.kind]?.group === 'door';
+    const base = { left: p.offset, right: p.offset + p.width, top: p.sill + p.height, bottom: p.sill }[edge];
+    grab = {
+      kind: 'opening', id: p.id, door, line: p.line, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, started: false,
+      s0: at.s, y0: at.y, offset: p.s0, sill: p.sill, to: null, raf: 0, edge, base,
+    };
+    cb.onGrabStart?.();
+    controls.enabled = false;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+    return true;
+  }
+
+  function sendOpening() {
+    const g = grab;
+    if (!g || g.kind !== 'opening') return;
+    if (g.raf) cancelAnimationFrame(g.raf);
+    g.raf = 0;
+    if (g.to) {
+      const r = cb.onOpeningDrag?.(g.id, g.to);
+      if (r) g.shown = r;
+    }
+  }
+
+  function moveOpening(e) {
+    const g = grab;
+    if (!g.started) {
+      if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < DRAG_SLOP) return;
+      g.started = true;
+      tap = null;
+      fly.active = false;
+      setCursor('grabbing');
+    }
+    if (!setRay(e.clientX, e.clientY)) return;
+    const at = onWall({ line: g.line });
+    if (!at) return;
+    let to;
+    if (g.edge) to = { edge: g.edge, at: Math.round(g.base + (g.edge === 'left' || g.edge === 'right' ? at.s - g.s0 : at.y - g.y0)) };
+    else {
+      to = { offset: Math.round(g.offset + at.s - g.s0) };
+      if (!g.door) to.sill = Math.round(g.sill + at.y - g.y0);
+    }
+    g.to = to;
+    // one move a frame (each rebuilds the wall)
+    if (!g.raf) g.raf = requestAnimationFrame(() => {
+      if (grab === g) {
+        g.raf = 0;
+        sendOpening();
+      }
+    });
+  }
+
+  function endGrab(commit) {
+    const g = grab;
+    if (!g) return;
+    if (g.started && commit) {
+      if (g.kind === 'opening') sendOpening();
+      else sendResize();
+    }
+    if (g.raf) cancelAnimationFrame(g.raf);
+    grab = null;
+    controls.enabled = true;
+    try { canvas.releasePointerCapture(g.pointerId); } catch { /* already released */ }
+    setCursor('');
+    if (g.started) {
+      // what was shown last goes along: that is what is saved
+      if (g.kind === 'resize') cb.onFurnitureResizeEnd?.(g.id, commit, g.last !== g.base ? resizePatch(g.last, g) : null);
+      else cb.onOpeningDragEnd?.(g.id, commit, g.shown ? { offset: g.shown.offset, sill: g.shown.sill, width: g.shown.width, height: g.shown.height } : null);
+    }
+    requestRender();
+  }
 
   // ------------------------------------------------------------------------------ frame loop
   function requestRender() {
@@ -6496,6 +7595,10 @@ export function createScene(container, callbacks = {}) {
     }
     fitClipPlanes();
     stackLabels();
+    scaleHandles();
+    updateHandles();
+    updateMarkShown();
+    updateOpenHandles();
     renderer.render(scene, camera);
     renderCount += 1;
     if (!shownOnce) warmTimer = setTimeout(warmUp, 700);
@@ -6565,6 +7668,7 @@ export function createScene(container, callbacks = {}) {
   function onContextRestored() {
     contextLost = false;
     shadowDirty = true;
+    refreshHandles();
     requestRender();
   }
 
@@ -6681,6 +7785,7 @@ export function createScene(container, callbacks = {}) {
     const saved = {
       target: renderer.getRenderTarget(), alpha: renderer.getClearAlpha(), bg: scene.background,
       room: roomGroup.visible, furniture: furnitureGroup.visible, contact: contactMat.opacity,
+      handles: handleGroup.visible, pieceHandles: pieceHandleGroup.visible, openHandles: openHandleGroup.visible, preview: preview.visible,
       frame: info.frame, calls: info.calls, triangles: info.triangles, points: info.points, lines: info.lines,
     };
     renderer.getClearColor(_clear);
@@ -6691,6 +7796,10 @@ export function createScene(container, callbacks = {}) {
       scene.add(p.root);
       roomGroup.visible = false;
       furnitureGroup.visible = false;
+      handleGroup.visible = false;
+      pieceHandleGroup.visible = false;
+      openHandleGroup.visible = false;
+      preview.visible = false;
       scene.background = null;
       applyLights(dark);
       contactMat.opacity = dark ? 0.5 : 0.36;
@@ -6717,6 +7826,10 @@ export function createScene(container, callbacks = {}) {
       scene.background = saved.bg;
       roomGroup.visible = saved.room;
       furnitureGroup.visible = saved.furniture;
+      handleGroup.visible = saved.handles;
+      pieceHandleGroup.visible = saved.pieceHandles;
+      openHandleGroup.visible = saved.openHandles;
+      preview.visible = saved.preview;
       contactMat.opacity = saved.contact;
       applyLights(prevTheme === 'dark');
       camLight.position.copy(_a);
@@ -6776,15 +7889,444 @@ export function createScene(container, callbacks = {}) {
   applyPalette();
 
   // ------------------------------------------------------------------------------- public API
+  // ------------------------------------------------------------------------ room handles (design 2026-11-11 §1B)
+  // In 編集モード with no piece picked (the editor says when: setRoomHandles), the room shows handles: a round one at
+  // each corner and a filled one at each wall's middle, on the floor; diamonds for the flat ceiling's height (on the
+  // middle of the flat stretch of a wall in sight), each slope's 壁ぎわの高さ (on its wall) and its 斜めの幅 (at the
+  // fold, hollow). A drag asks the page what the change would make (onRoomEdit: move → { text, error, room }): the
+  // readout next to the pointer (a refusal in red), the room it would make drawn in lines, the handles where they
+  // would be. Letting go hands the change over to be saved (end); the room as saved redraws everything.
+  const HANDLE_PX = { corner: 22, wall: 18, height: 22, low: 22, run: 20, top: 22 };
+  const HANDLE_PAD = 6; // px around a handle's picture on its texture (its shadow)
+  const handleGroup = new THREE.Group();
+  handleGroup.visible = false;
+  scene.add(handleGroup);
+  const handleMats = new Map(); // kind → SpriteMaterial
+  let handlesWanted = false;
+  let handles = [];             // { key, kind, id, value, n, pos: { x, y, z } cm, sprite }
+  let handlesKey = '';
+  let heightWall = null;        // the wall the 天井の高さ diamond stands on (chosen when the handles come up)
+  let hdrag = null;             // { key, kind, id, value, n, pointerId, sx, sy, started, g, base, change, touch }
+  let controlsHeld = false;     // a second finger came during a handle press: the camera waits for every finger to lift
+  const hPlane = new THREE.Plane();
+  const _hp = new THREE.Vector3();
+  const previewMat = new THREE.LineBasicMaterial({ color: 0x2c4f86, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, toneMapped: false });
+  const preview = new THREE.LineSegments(new THREE.BufferGeometry(), previewMat);
+  preview.renderOrder = 59;
+  preview.frustumCulled = false;
+  preview.visible = false;
+  preview.raycast = noRaycast;
+  scene.add(preview);
+  const readout = container.ownerDocument.createElement('div');
+  readout.className = 'scene-readout';
+  readout.hidden = true;
+  readout.style.cssText = 'position:absolute;left:0;top:0;z-index:3;pointer-events:none;padding:5px 10px;border-radius:8px;'
+    + 'background:var(--surface,#fbfcfd);color:var(--ink,#1d2430);font:700 13px/1.4 var(--font-body,system-ui,sans-serif);'
+    + 'box-shadow:0 2px 10px rgba(0,0,0,.2);max-width:min(300px,80%);';
+  container.append(readout);
+
+  const isHeightKind = (kind) => kind === 'height' || kind === 'low' || kind === 'run' || kind === 'top';
+
+  function handleTexture(kind) {
+    const px = HANDLE_PX[kind];
+    const s = 3;
+    const n = Math.ceil((px + HANDLE_PAD * 2) * s);
+    const c = container.ownerDocument.createElement('canvas');
+    c.width = c.height = n;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    const m = n / 2;
+    const r = (px / 2) * s;
+    g.shadowColor = 'rgba(0,0,0,0.35)';
+    g.shadowBlur = 3 * s;
+    g.shadowOffsetY = 1 * s;
+    g.beginPath();
+    if (kind === 'corner' || kind === 'wall') g.arc(m, m, r - 1.5 * s, 0, Math.PI * 2);
+    else {
+      const k = r - 1 * s;
+      g.moveTo(m, m - k);
+      g.lineTo(m + k, m);
+      g.lineTo(m, m + k);
+      g.lineTo(m - k, m);
+      g.closePath();
+    }
+    const hollow = kind === 'corner' || kind === 'run';
+    g.fillStyle = hollow ? themeVals.surface : themeVals.ai;
+    g.fill();
+    g.shadowColor = 'transparent';
+    g.lineWidth = (hollow ? 3 : 2) * s;
+    g.strokeStyle = hollow ? themeVals.ai : themeVals.surface;
+    g.stroke();
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    return t;
+  }
+
+  function handleMat(kind) {
+    const key = `${themeVals.ai}|${themeVals.surface}`;
+    let mat = handleMats.get(kind);
+    if (!mat) {
+      mat = new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, toneMapped: false });
+      handleMats.set(kind, mat);
+    }
+    if (mat.userData.key !== key) {
+      mat.map?.dispose();
+      mat.map = handleTexture(kind);
+      mat.userData.key = key;
+      mat.needsUpdate = true;
+    }
+    return mat;
+  }
+
+  // The middle of the longest stretch of wall w where the ceiling is flat (at H), with its length; null when none.
+  function flatStretch(r, w, H) {
+    const steps = Math.max(2, Math.min(400, Math.ceil(w.length / 5)));
+    let best = null, from = null;
+    const flatAt = (t) => model.ceilingAt(r, w.a.x + w.ux * t + w.nx * 0.5, w.a.z + w.uz * t + w.nz * 0.5) >= H - 0.05;
+    for (let i = 0; i <= steps + 1; i += 1) {
+      const t = (Math.min(i, steps) / steps) * w.length;
+      const flat = i <= steps && flatAt(t);
+      if (flat && from === null) from = t;
+      if (!flat && from !== null) {
+        const to = (Math.min(i - 1, steps) / steps) * w.length;
+        if (!best || to - from > best.length) best = { t: (from + to) / 2, length: to - from };
+        from = null;
+      }
+    }
+    return best;
+  }
+
+  // The handles of room r (the room as it is, or the one a drag would make): their places in cm.
+  function handleSpecs(r) {
+    const outline = model.roomOutline(r);
+    if (!outline?.length) return [];
+    const H = dimOf(r.height);
+    const ws = model.wallsOf(outline);
+    const out = [];
+    const mid = (w) => ({ x: (w.a.x + w.b.x) / 2, z: (w.a.z + w.b.z) / 2 });
+    for (const c of outline) out.push({ key: `c:${c.id}`, kind: 'corner', id: c.id, pos: { x: c.x, y: 0, z: c.z } });
+    for (const w of ws) {
+      const m = mid(w);
+      out.push({ key: `w:${w.id}`, kind: 'wall', id: w.id, n: { x: w.nx, z: w.nz }, pos: { x: m.x, y: 0, z: m.z } });
+    }
+    if (preset === 'top') return out; // seen from straight above, a height cannot be dragged
+    // 天井の高さ: on the wall chosen when the handles came up, else the one in sight (not cut), farthest from the camera,
+    // with the longest flat stretch
+    let hw = null;
+    const flats = ws.map((w) => ({ w, f: flatStretch(r, w, H) })).filter((x) => x.f && x.f.length >= 10);
+    hw = flats.find((x) => x.w.id === heightWall) ?? null;
+    if (!hw && flats.length) {
+      const cutNames = new Set((roomRes?.walls ?? []).filter((x) => x.cut).map((x) => x.name));
+      const far = (x) => {
+        const p = { x: x.w.a.x + x.w.ux * x.f.t, z: x.w.a.z + x.w.uz * x.f.t };
+        return Math.hypot(p.x * CM - camera.position.x, p.z * CM - camera.position.z);
+      };
+      flats.sort((p, q) => (cutNames.has(p.w.name ?? p.w.id) - cutNames.has(q.w.name ?? q.w.id)) || (far(q) - far(p)));
+      hw = flats[0];
+      heightWall = hw.w.id;
+    }
+    if (hw) {
+      const t = hw.f.t;
+      out.push({ key: 'h', kind: 'height', id: hw.w.id, value: H, pos: { x: hw.w.a.x + hw.w.ux * t, y: H, z: hw.w.a.z + hw.w.uz * t } });
+    }
+    // 角の高さ (design 2026-11-20): at the top of each corner on the outline's convex hull; dragged, that corner's top
+    const hullIds = model.hullCornerIds(outline);
+    for (const c of outline) {
+      if (!hullIds.has(c.id)) continue;
+      const y = model.cornerTop(r, c.id);
+      out.push({ key: `t:${c.id}`, kind: 'top', id: c.id, value: y, pos: { x: c.x, y, z: c.z } });
+    }
+    // この壁の高さ (design 2026-11-19): on each flat wall that can slope, at its top; dragged down, the ceiling slopes
+    // from it (a quarter along the wall that has the 天井の高さ handle in its middle)
+    const sloped = new Set(model.roomSlopes(r).map((s) => s.wall));
+    for (const w of ws) {
+      // (not on a wall too short to keep it clear of the corners' tops, nor where a lowered corner tips its top)
+      if (sloped.has(w.id) || !model.slopeWallOk(outline, w.id) || w.length < 60) continue;
+      const t = w.length * (hw?.w.id === w.id ? 0.25 : 0.5);
+      if (model.ceilingAt(r, w.a.x + w.ux * t, w.a.z + w.uz * t) < H - 0.05) continue;
+      out.push({ key: `l:${w.id}`, kind: 'low', id: w.id, value: H, n: { x: w.nx, z: w.nz },
+        pos: { x: w.a.x + w.ux * t, y: H, z: w.a.z + w.uz * t } });
+    }
+    for (const s of model.roomSlopes(r)) {
+      const w = ws.find((x) => x.id === s.wall);
+      if (!w) continue;
+      const m = mid(w);
+      const n = { x: w.nx, z: w.nz };
+      out.push({ key: `l:${w.id}`, kind: 'low', id: w.id, value: s.low, n, pos: { x: m.x, y: s.low, z: m.z } });
+      const d = Math.min(s.run, model.wallReach(outline, w.id));
+      out.push({ key: `r:${w.id}`, kind: 'run', id: w.id, value: s.run, shown: d, n,
+        pos: { x: m.x + n.x * d, y: Math.min(H, s.low + d * s.k), z: m.z + n.z * d } });
+    }
+    return out;
+  }
+
+  // The handles of room r on screen: made again when their set changes, otherwise moved.
+  function layoutHandles(r) {
+    const specs = r ? handleSpecs(r) : [];
+    const key = specs.map((x) => x.key).join('|');
+    if (key !== handlesKey) {
+      handlesKey = key;
+      for (const h of handles) handleGroup.remove(h.sprite);
+      handles = specs.map((x) => {
+        const sprite = new THREE.Sprite(handleMat(x.kind));
+        sprite.renderOrder = 60;
+        sprite.raycast = noRaycast;
+        handleGroup.add(sprite);
+        return { ...x, sprite };
+      });
+    } else {
+      handles.forEach((h, i) => Object.assign(h, specs[i], { sprite: h.sprite }));
+    }
+    for (const h of handles) {
+      h.sprite.material = handleMat(h.kind);
+      h.sprite.position.set(h.pos.x * CM, h.pos.y * CM, h.pos.z * CM);
+    }
+  }
+
+  function handlesActive() {
+    return handlesWanted && mode === 'edit' && !editSelectedId && !!room && !drag && !contextLost;
+  }
+
+  // Shown or hidden as the editor, the mode, the pick and the room say; laid out for the room as it is.
+  function refreshHandles() {
+    const on = handlesActive();
+    if (!on && hdrag) endHandleDrag(false);
+    if (on && !handleGroup.visible) heightWall = null; // chosen again for the camera of now
+    handleGroup.visible = on;
+    if (on && !hdrag) layoutHandles(room);
+    if (!on) {
+      readout.hidden = true;
+      preview.visible = false;
+    }
+    requestRender();
+  }
+
+  const _hdir = new THREE.Vector3();
+  const STEEP_SIN = Math.sin((70 * Math.PI) / 180);
+  function scaleHandles() {
+    if (!handleGroup.visible) return;
+    const P = camera.projectionMatrix.elements;
+    const k = viewH > 0 && P[5] > 0 ? 2 / (P[5] * viewH) : 0.001;
+    // looking down steeper than 70°, a height cannot be dragged up and down well: its diamonds rest (as from above)
+    const steep = camera.getWorldDirection(_hdir).y < -STEEP_SIN;
+    for (const h of handles) {
+      if (h.kind === 'height' || h.kind === 'low' || h.kind === 'top') h.sprite.visible = !steep || hdrag?.key === h.key;
+      const grow = hdrag?.started && hdrag.key === h.key ? 1.25 : 1;
+      const s = (HANDLE_PX[h.kind] * grow + HANDLE_PAD * 2) * k;
+      h.sprite.scale.set(s, s, 1);
+    }
+  }
+
+  // The room's edge nearest the tap (client px) within EDGE_PX: a wall's foot or top line ({ kind: 'wall', id, value:
+  // its length }) or the upright at a corner on the outline's hull ({ kind: 'corner', id, value: its top }); null when
+  // none is that near.
+  const EDGE_PX = 16;
+  function edgeAt(cx, cy) {
+    const r = room;
+    const outline = r ? model.roomOutline(r) : null;
+    if (!outline?.length) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    camera.updateMatrixWorld();
+    const v = new THREE.Vector3();
+    const at = (x, y, z) => {
+      v.set(x * CM, y * CM, z * CM).project(camera);
+      if (v.z > 1 || v.z < -1) return null;
+      return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+    };
+    const seg = (a, b) => {
+      if (!a || !b) return Infinity;
+      const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+      const t = L2 > 0 ? clamp(((cx - a.x) * dx + (cy - a.y) * dy) / L2, 0, 1) : 0;
+      return Math.hypot(cx - (a.x + dx * t), cy - (a.y + dy * t));
+    };
+    let best = null;
+    let bestD = EDGE_PX;
+    const hull = model.hullCornerIds(outline);
+    for (const c of outline) {
+      if (!hull.has(c.id)) continue;
+      const top = model.cornerTop(r, c.id);
+      const d = seg(at(c.x, 0, c.z), at(c.x, top, c.z));
+      if (d < bestD) { bestD = d; best = { kind: 'corner', id: c.id, value: top }; }
+    }
+    for (const w of model.wallsOf(outline)) {
+      let d = seg(at(w.a.x, 0, w.a.z), at(w.b.x, 0, w.b.z));
+      const steps = 8;
+      const topAt = (t) => {
+        const x = w.a.x + (w.b.x - w.a.x) * t, z = w.a.z + (w.b.z - w.a.z) * t;
+        return at(x, model.ceilingAt(r, x + w.nx * 0.01, z + w.nz * 0.01), z);
+      };
+      let prev = topAt(0);
+      for (let i = 1; i <= steps; i += 1) {
+        const next = topAt(i / steps);
+        d = Math.min(d, seg(prev, next));
+        prev = next;
+      }
+      // (a wall's edge a little ahead of a corner's upright where both are as near)
+      if (d < bestD - 0.5) { bestD = d; best = { kind: 'wall', id: w.id, value: w.length }; }
+    }
+    return best;
+  }
+
+  // The handle under the pointer (client px), the nearest when several are; null when none.
+  function handleAt(cx, cy, touch) {
+    if (!handleGroup.visible || !handles.length) return null;
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    camera.updateMatrixWorld();
+    let best = null;
+    let bestD = Infinity;
+    for (const h of handles) {
+      if (!h.sprite.visible) continue;
+      _hp.copy(h.sprite.position).project(camera);
+      if (_hp.z > 1 || _hp.z < -1) continue;
+      const x = r.left + ((_hp.x + 1) / 2) * r.width;
+      const y = r.top + ((1 - _hp.y) / 2) * r.height;
+      const d = Math.hypot(cx - x, cy - y);
+      if (d <= HANDLE_PX[h.kind] / 2 + (touch ? 12 : 5) && d < bestD) {
+        best = h;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  function armHandle(e, h) {
+    const at = new THREE.Vector3(h.pos.x * CM, h.pos.y * CM, h.pos.z * CM);
+    if (h.kind === 'height' || h.kind === 'low' || h.kind === 'top') {
+      // up and down on the upright plane through the handle that faces the camera
+      const dir = camera.getWorldDirection(new THREE.Vector3());
+      dir.y = 0;
+      if (dir.lengthSq() < 1e-8) return false;
+      hPlane.setFromNormalAndCoplanarPoint(dir.normalize(), at);
+    } else {
+      hPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), at);
+    }
+    if (!setRay(e.clientX, e.clientY)) return false;
+    const g = raycaster.ray.intersectPlane(hPlane, new THREE.Vector3());
+    if (!g) return false;
+    hdrag = {
+      key: h.key, kind: h.kind, id: h.id, value: h.value, shown: h.shown ?? h.value, n: h.n, base: { ...h.pos },
+      pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, started: false, change: null,
+      g: { x: g.x / CM, y: g.y / CM, z: g.z / CM }, touch: e.pointerType !== 'mouse',
+    };
+    controls.enabled = false;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+    return true;
+  }
+
+  function moveHandle(e) {
+    const d = hdrag;
+    if (!d.started) {
+      if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < (d.touch ? TAP_SLOP : DRAG_SLOP)) return;
+      d.started = true;
+      setCursor('grabbing');
+      cb.onRoomEdit?.({ phase: 'start', kind: d.kind, id: d.id });
+    }
+    if (!setRay(e.clientX, e.clientY)) return;
+    const p = raycaster.ray.intersectPlane(hPlane, _hp);
+    if (!p) return;
+    const dx = p.x / CM - d.g.x, dy = p.y / CM - d.g.y, dz = p.z / CM - d.g.z;
+    const along = d.n ? dx * d.n.x + dz * d.n.z : 0;
+    const change = { kind: d.kind, id: d.id };
+    if (d.kind === 'corner') Object.assign(change, { x: d.base.x + dx, z: d.base.z + dz });
+    else if (d.kind === 'wall') change.offset = along;
+    else if (d.kind === 'run') change.value = Math.abs(along) < 0.5 ? d.value : d.shown + along;
+    else change.value = d.value + dy;
+    d.change = change;
+    let res = null;
+    try { res = cb.onRoomEdit?.({ phase: 'move', ...change }) ?? null; } catch (err) { console.error('[scene] onRoomEdit', err); }
+    showEdit(res, e.clientX, e.clientY, d.touch);
+  }
+
+  // The readout next to the pointer (above a finger), the room the change would make in lines, the handles on it.
+  function showEdit(res, cx, cy, touch) {
+    const text = res?.error || res?.text || '';
+    readout.textContent = text;
+    readout.hidden = !text;
+    readout.style.color = res?.error ? 'var(--danger,#b3261e)' : '';
+    readout.dataset.error = res?.error ? 'true' : 'false';
+    if (text) {
+      // in the part of the stage the page leaves uncovered (the top bar, the sheet or the panel), above the pointer,
+      // or below it when there is no room above
+      const r = container.getBoundingClientRect();
+      const w = readout.offsetWidth, h = readout.offsetHeight;
+      const ins = insetsTarget;
+      const minX = ins.left + 8, minY = ins.top + 8;
+      const x = clamp(cx - r.left + (touch ? -w / 2 : 16), minX, Math.max(minX, r.width - ins.right - w - 8));
+      let y = cy - r.top - h - (touch ? 56 : 14);
+      if (y < minY) y = cy - r.top + (touch ? 48 : 22);
+      y = clamp(y, minY, Math.max(minY, r.height - ins.bottom - h - 8));
+      readout.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    }
+    if (res?.room) {
+      drawPreview(res.room, !!res.error);
+      layoutHandles(res.room);
+    }
+    requestRender();
+  }
+
+  // Room r in lines: the floor's edge, the corners' posts and the ceiling along each wall.
+  function drawPreview(r, bad) {
+    const outline = model.roomOutline(r);
+    if (!outline?.length) return;
+    const v = [];
+    const top = (x, z) => model.ceilingAt(r, x, z);
+    for (const w of model.wallsOf(outline)) {
+      v.push(w.a.x, 0.5, w.a.z, w.b.x, 0.5, w.b.z);
+      v.push(w.a.x, 0, w.a.z, w.a.x, top(w.a.x + w.nx * 0.01, w.a.z + w.nz * 0.01), w.a.z);
+      const steps = Math.max(1, Math.min(80, Math.ceil(w.length / 10)));
+      let px = w.a.x, pz = w.a.z, py = top(px + w.nx * 0.01, pz + w.nz * 0.01);
+      for (let i = 1; i <= steps; i += 1) {
+        const x = w.a.x + (w.b.x - w.a.x) * (i / steps), z = w.a.z + (w.b.z - w.a.z) * (i / steps);
+        const y = top(x + w.nx * 0.01, z + w.nz * 0.01);
+        v.push(px, py, pz, x, y, z);
+        px = x;
+        py = y;
+        pz = z;
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(v.map((q) => q * CM), 3));
+    preview.geometry.dispose();
+    preview.geometry = geo;
+    safeColor(previewMat.color, bad ? themeVals.danger : themeVals.ai, bad ? '#b3261e' : '#2c4f86');
+    preview.visible = true;
+  }
+
+  // The drag is over: handed over to be saved (commit) or dropped; the handles go back to the room as it is.
+  function endHandleDrag(commit) {
+    const d = hdrag;
+    if (!d) return;
+    hdrag = null;
+    controls.enabled = true;
+    try { canvas.releasePointerCapture(d.pointerId); } catch { /* released */ }
+    readout.hidden = true;
+    preview.visible = false;
+    setCursor('');
+    if (d.started) {
+      try { cb.onRoomEdit?.({ phase: commit && d.change ? 'end' : 'cancel', ...(d.change ?? { kind: d.kind, id: d.id }) }); }
+      catch (err) { console.error('[scene] onRoomEdit', err); }
+    }
+    if (handleGroup.visible && room) layoutHandles(room);
+    requestRender();
+  }
+
   const api = {
     setRoom(r) {
       room = r || null;
-      const key = r ? JSON.stringify([r.width, r.depth, r.height, r.floor, r.wall, r.outline, r.openings]) : '';
+      // the room without its doors and windows: its materials are kept when only they change (one dragged in 3D)
+      const base = r ? JSON.stringify([r.width, r.depth, r.height, r.floor, r.wall, r.outline, r.slopes, r.cornerHeights, r.drops]) : '';
+      const key = r ? JSON.stringify([base, r.openings]) : '';
       if (key !== roomKey) {
+        const reuse = r && roomRes && base === roomBaseKey ? roomRes : null;
         roomKey = key;
-        disposeRoom();
+        roomBaseKey = base;
+        disposeRoom(!!reuse);
         if (r) {
-          roomRes = buildRoom(r);
+          roomRes = buildRoom(r, reuse);
           roomGroup.add(roomRes.group);
           for (const w of roomRes.walls) w.cut = false;
           // an open すき間ワゴン (another device changed the room) stops short of the wall in front as it is now
@@ -6802,9 +8344,23 @@ export function createScene(container, callbacks = {}) {
         updateControlLimits();
         camPrev.set(NaN, NaN, NaN);
         if (framed) flyToFramed(false);
-        // the selected piece may stand in a door's swing now, or no longer (design 2026-11-12)
+        if (hdrag) endHandleDrag(false); // the room changed under the drag (another page, or the save of one)
+        // the selected piece may stand in a door's swing now, or no longer (design 2026-11-12), or be under the
+        // ceiling as it is now
         applyEditVisuals();
+        updateOpeningMark();
       }
+      refreshHandles();
+      requestRender();
+    },
+
+    // The door or window picked in the edit mode (design 2026-11-18 §2), null for none.
+    setOpeningPick(id) {
+      const next = id || null;
+      if (next === openingPick) return;
+      openingPick = next;
+      if (grab?.kind === 'opening' && grab.id !== next) endGrab(false);
+      updateOpeningMark();
       requestRender();
     },
 
@@ -6926,9 +8482,11 @@ export function createScene(container, callbacks = {}) {
         focusedId = null;
       } else {
         cancelDrag();
+        endGrab(false);
         editSelectedId = null;
         focusedId = selection.furnitureId;
       }
+      updateOpeningMark();
       configureControls();
       applyOpenTargets();
       applyEditVisuals();
@@ -6936,6 +8494,7 @@ export function createScene(container, callbacks = {}) {
       updateLabelTargets();
       updateOccluders();
       camPrev.set(NaN, NaN, NaN);
+      refreshHandles();
       requestRender();
     },
 
@@ -6958,10 +8517,13 @@ export function createScene(container, callbacks = {}) {
       } else {
         editSelectedId = fid;
         if (drag && drag.id !== fid) cancelDrag();
+        if (grab?.kind === 'resize' && grab.id !== fid) endGrab(false);
         applyOpenTargets(); // the compartment of a selected box opens
         applyEditVisuals();
         for (const p of pieceList) drawLabel(p);
         updateLabelTargets();
+        updateOccluders(); // 部屋's ghosts go when a piece is picked
+        refreshHandles();
       }
       requestRender();
     },
@@ -7016,6 +8578,26 @@ export function createScene(container, callbacks = {}) {
     setTheme(t) {
       theme = t === 'dark' ? 'dark' : 'light';
       applyPalette();
+      refreshHandles();
+    },
+
+    // The room's handles (design 2026-11-11 §1B): on while the editor shows the room (or its shape) with no piece
+    // picked; shown only in edit mode with no piece picked.
+    // 家具 or 部屋 in 編集モード (design 2026-11-19): with 'room' (and no piece picked) the pieces are faint ghosts without
+    // labels and are not picked.
+    setEditPart(p) {
+      const next = p === 'room' ? 'room' : 'furniture';
+      if (next === editPart) return;
+      editPart = next;
+      updateOccluders();
+      updateLabelTargets();
+      requestRender();
+    },
+
+    setRoomHandles(on) {
+      if (!!on === handlesWanted) return;
+      handlesWanted = !!on;
+      refreshHandles();
     },
 
     setCameraPreset(p) {
@@ -7027,7 +8609,52 @@ export function createScene(container, callbacks = {}) {
         framed = { kind: p === 'top' ? 'top' : 'overview' };
         flyToFramed(true);
       }
+      if (hdrag) endHandleDrag(false);
+      heightWall = null;
+      refreshHandles();
       requestRender();
+    },
+
+    // Not part of the SPEC contract: the room's handles as drawn (client px; shown: on screen now) and the readout.
+    // 辺の数字: what a tap at (x, y) client px would find; and a point on the screen on a wall's foot line or top (top:
+    // true), or at the middle of a corner's upright
+    debugEdgeAt: (x, y) => edgeAt(x, y),
+    debugEdgePoint(kind, id, { top = false } = {}) {
+      const outline = room ? model.roomOutline(room) : null;
+      const rect = canvas.getBoundingClientRect();
+      if (!outline) return null;
+      camera.updateMatrixWorld();
+      const v = new THREE.Vector3();
+      let p = null;
+      if (kind === 'corner') {
+        const c = outline.find((q) => q.id === id);
+        if (c) p = [c.x, model.cornerTop(room, c.id) / 2, c.z];
+      } else {
+        const w = model.wallsOf(outline).find((q) => q.id === id);
+        if (w) {
+          const x = (w.a.x + w.b.x) / 2, z = (w.a.z + w.b.z) / 2;
+          p = [x, top ? model.ceilingAt(room, x + w.nx * 0.01, z + w.nz * 0.01) : 0, z];
+        }
+      }
+      if (!p) return null;
+      v.set(p[0] * CM, p[1] * CM, p[2] * CM).project(camera);
+      return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+    },
+    debugHandles() {
+      const r = canvas.getBoundingClientRect();
+      camera.updateMatrixWorld();
+      const list = handles.map((h) => {
+        _hp.copy(h.sprite.position).project(camera);
+        return {
+          key: h.key, kind: h.kind, id: h.id, value: h.value ?? null, pos: { ...h.pos }, visible: h.sprite.visible,
+          x: r.left + ((_hp.x + 1) / 2) * r.width, y: r.top + ((1 - _hp.y) / 2) * r.height,
+        };
+      });
+      return {
+        shown: handleGroup.visible, handles: list, dragging: !!hdrag?.started,
+        readout: readout.hidden ? null : { text: readout.textContent, error: readout.dataset.error === 'true' },
+        preview: preview.visible,
+      };
     },
 
     // A point (CSS px, viewport coordinates) where a tap lands on this furniture or compartment: the first
@@ -7158,6 +8785,48 @@ export function createScene(container, callbacks = {}) {
 
     // The doors and windows as drawn (tests): each placed opening with its wall, whether its parts show (hidden with a
     // wall that is cut away) and the materials its wall's parts use; and whether the floor fans of the inward doors show.
+    // Not part of the SPEC contract (tests): the handles of the selected piece as client px ({ key: { x, y } }, null when
+    // none are shown), and the picked door or window's mark (its id while it is shown).
+    debugPieceHandles() {
+      updateHandles();
+      if (!pieceHandleGroup.visible) return null;
+      const r = canvas.getBoundingClientRect();
+      const out = {};
+      for (const [key, g] of pieceHandles) {
+        if (!g.visible) continue;
+        const v = g.position.clone().project(camera);
+        out[key] = { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+      }
+      return out;
+    },
+    // the picked door or window's edge handles as client px ({ left, right, top, bottom? }), or null (tests)
+    debugOpenHandles() {
+      updateOpenHandles();
+      if (!openHandleGroup.visible) return null;
+      const r = canvas.getBoundingClientRect();
+      const out = {};
+      for (const [key, g] of openHandles) {
+        if (!g.visible) continue;
+        const v = g.position.clone().project(camera);
+        out[key] = { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+      }
+      return out;
+    },
+    debugOpeningMark() {
+      updateMarkShown();
+      return openMark && openMark.group.visible ? openingPick : null;
+    },
+    // The client px of the point s cm along opening `id`'s wall from its start, y cm above the floor (tests).
+    debugWallPoint(id, s, y) {
+      let p = null;
+      for (const list of roomRes?.openings?.values() ?? []) p = p ?? list.find((q) => q.id === id);
+      if (!p) return null;
+      const w = p.line;
+      const v = new THREE.Vector3((w.a.x + s * w.ux) * CM, y * CM, (w.a.z + s * w.uz) * CM).project(camera);
+      const r = canvas.getBoundingClientRect();
+      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    },
+
     debugOpenings() {
       if (!roomRes?.openings) return { list: [], swings: 0, swingsShown: false };
       const list = [];
@@ -7223,6 +8892,57 @@ export function createScene(container, callbacks = {}) {
         lidBed: p.lidBed ?? null, tatami: p.tatami ?? null,
         drawn: { x0: r2(b.min.x), x1: r2(b.max.x), y0: r2(b.min.y), y1: r2(b.max.y), z0: r2(b.min.z), z1: r2(b.max.z) },
       };
+    },
+
+    // The height (cm) of the sloped ceiling or a 下がり天井 box as drawn over the room point (x, z): a ray straight up
+    // from the floor; null where none is drawn (the flat part, or a room without either) (tests).
+    debugCeilingAt(x, z) {
+      const meshes = [roomRes?.ceiling, roomRes?.dropMesh].filter(Boolean);
+      if (!meshes.length) return null;
+      const ray = new THREE.Raycaster(new THREE.Vector3(numOf(x) * CM, 0.01, numOf(z) * CM), new THREE.Vector3(0, 1, 0));
+      const hits = [];
+      for (const c of meshes) {
+        c.updateMatrixWorld(true);
+        THREE.Mesh.prototype.raycast.call(c, ray, hits);
+      }
+      return hits.length ? Math.round((Math.min(...hits.map((h) => h.point.y)) / CM) * 1000) / 1000 : null;
+    },
+
+    // The height (cm) of the top of wall `wallId` as drawn, `t` cm along it from its start, halfway through its
+    // thickness: a ray straight down onto the standing wall; null when it misses (tests).
+    debugWallTop(wallId, t) {
+      const wl = roomRes?.walls.find((v) => v.name === wallId);
+      if (!wl?.line) return null;
+      const w = wl.line;
+      const x = w.a.x + numOf(t) * w.ux - (WALL_T / 2) * w.nx;
+      const z = w.a.z + numOf(t) * w.uz - (WALL_T / 2) * w.nz;
+      wl.full.updateMatrixWorld(true);
+      const ray = new THREE.Raycaster(new THREE.Vector3(x * CM, 20, z * CM), new THREE.Vector3(0, -1, 0));
+      const hits = ray.intersectObject(wl.full, true);
+      return hits.length ? Math.round((hits[0].point.y / CM) * 1000) / 1000 : null;
+    },
+
+    // A ハンガーラックの形 rack as built (tests, design 2026-11-18 §5; local cm): its look and what its builder records
+    // (the A's apex and feet, the 突っ張り poles' pads, the wall bar, the corner rack's arm and rails, the cover's front
+    // as it stands now: `open` 0 closed … 1 rolled up, its panel's scale and the roll's radius), the cells and the
+    // front (z) and inside depth of each, and `drawn`: the room-cm bounds of all its solid meshes. null for an unknown
+    // id or a piece without a look.
+    debugHangers(furnitureId) {
+      const p = pieces.get(furnitureId);
+      const h = p?.hangerLook;
+      if (!h) return null;
+      p.root.updateMatrixWorld(true);
+      const b = new THREE.Box3();
+      for (const o of p.solidMeshes) if (shown(o)) b.expandByObject(o, true);
+      const r2 = (v) => Math.round(v * 100) / 100 + 0;
+      const out = { ...h };
+      if (h.cover) {
+        const c = h.cover;
+        out.cover = { open: r2(c.k), panel: r2(c.panel.scale.y), roll: r2(c.roll.scale.y), hp: r2(c.hp) };
+      }
+      out.cells = p.cellList.map((cs) => ({ id: cs.id, kind: cs.kind, front: r2(cs.front.z / CM), grouped: !!cs.group }));
+      out.drawn = { x0: r2(b.min.x / CM), x1: r2(b.max.x / CM), y0: r2(b.min.y / CM), y1: r2(b.max.y / CM), z0: r2(b.min.z / CM), z1: r2(b.max.z / CM) };
+      return out;
     },
 
     // Room-cm bounds of a compartment's moving part (drawer, door, sliding panel or lid) as drawn (tests).
@@ -7385,6 +9105,7 @@ export function createScene(container, callbacks = {}) {
         preset,
         framed: framed ? framed.kind : null,
         animating: !!(rafId || fly.active || insetAnim || movingCells.size || fadingPieces.size || controlsLive),
+        busy: { raf: !!rafId, fly: fly.active, insets: !!insetAnim, cells: movingCells.size, fades: [...fadingPieces].map((x) => x.id), controls: !!controlsLive, grab: grab?.kind ?? null, drag: !!drag },
         renderCount,
         ghosts: pieceList.filter((x) => x.ghost).map((x) => x.id),
         // 'furnitureId/cellId' of the compartments open or opening, of the selection volumes, of the glowing ones;
@@ -7394,6 +9115,7 @@ export function createScene(container, callbacks = {}) {
         shownLabels: pieceList.filter(labelShown).map((x) => x.id),
         glowCells: glows.map((g) => `${g.userData.fid}/${g.userData.cellId}`),
         cutWalls: roomRes ? roomRes.walls.filter((w) => w.cut).map((w) => w.name) : [],
+        ceilingShown: !!roomRes?.ceiling?.visible,
         walls: roomRes ? roomRes.walls.map((w) => w.name) : [],
         roomBox,
         roomExtent,
@@ -7414,6 +9136,10 @@ export function createScene(container, callbacks = {}) {
       thumbCache.clear();
       if (rafId) cancelAnimationFrame(rafId);
       if (hoverRaf) cancelAnimationFrame(hoverRaf);
+      if (grab?.raf) cancelAnimationFrame(grab.raf);
+      disposeMark();
+      handleGeo.dispose();
+      for (const m of [pieceHandleMat, handleRimMat, openMarkMat, openMarkLineMat, ...handleHits.map((h) => h.material)]) m.dispose();
       clearTimeout(resyncTimer);
       clearTimeout(warmTimer);
       if (warm) {
@@ -7425,6 +9151,13 @@ export function createScene(container, callbacks = {}) {
       globalThis.removeEventListener?.('keydown', onKeyDown, true);
       rmq?.removeEventListener?.('change', onMotionPref);
       fontSet?.removeEventListener?.('loadingdone', onFonts);
+      readout.remove();
+      for (const m of handleMats.values()) {
+        m.map?.dispose();
+        m.dispose();
+      }
+      preview.geometry.dispose();
+      previewMat.dispose();
       canvas.removeEventListener('pointerdown', onPointerDown, true);
       canvas.removeEventListener('pointermove', onPointerMove, true);
       canvas.removeEventListener('pointerup', onPointerUp, true);

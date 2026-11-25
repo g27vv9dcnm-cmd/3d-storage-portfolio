@@ -213,34 +213,30 @@ async function desktop() {
     c = await pose(page, 'f-case');
     check('6. dropped over the ベッド it stands on the floor', ok && c?.y === 0, { rec: await rec(page, 'f-case'), c });
 
-    // 7. a piece wider than the タンス top turns red over it and is refused with the reason
+    // 7. a piece wider than the タンス top is not lifted onto it (2026-11-19: a top a piece is too big for is passed
+    // over, so a tall piece pulled near a low top keeps to the floor): held over that top it stays on the floor
     const id = await act(page, 'return s.actions.addFurniture("custom");');
     await act(page, 'return s.actions.updateFurniture(p[0], { width: 100 });', id);
     await until(page, id, 'f.width === 100');
     await act(page, 's.sceneCallbacks.onEditSelect(p[0]);', id);
     await settle(page);
     const wideBefore = await rec(page, id);
-    await act(page, `const ui = s.ui; const toast = ui.toast; window.__toasts = [];
-      ui.toast = (m, o) => { window.__toasts.push(String(m)); return toast.call(ui, m, o); };`);
     const top = await rec(page, 'f-chest');
     await dragTo(page, mouseDrag, id, { x: top.x, z: top.z, h: 110 }, { hold: true });
     await settle(page);
-    const info = await act(page, 'return s.scene.debugInfo();');
-    check('7. held over the タンス top, the 100 cm piece is tinted red', info.selectedOverlap === true, info.selectedOverlap);
+    c = await pose(page, id);
+    check('7. held over the タンス top, the 100 cm piece stays on the floor', c?.y === 0, c);
     await shot(page, 'scene-desktop-light-ontop-red');
     await mouseDrag.release(page);
-    let toasts = [];
-    try {
-      await page.waitForFunction(() => window.__toasts.some((m) => m.includes('からはみ出すため、載せられません。')), null, { timeout: 5000 });
-    } catch { /* reported below */ }
-    toasts = await page.evaluate(() => window.__toasts);
     await page.waitForTimeout(500); // the scene puts a refused piece back after 400 ms
     await settle(page);
     const wideAfter = await rec(page, id);
     c = await pose(page, id);
-    check('…released there it stays on the floor where it was, with the reason',
-      toasts.some((m) => m.includes('からはみ出すため、載せられません。')) && wideAfter.restsOn === null
-      && wideAfter.x === wideBefore.x && wideAfter.z === wideBefore.z && c?.y === 0 && c?.x === wideBefore.x, { toasts, wideBefore, wideAfter, c });
+    check('…released, it is on the floor, not on the タンス', wideAfter.restsOn === null && c?.y === 0, { wideBefore, wideAfter, c });
+    // back where it was for 7b
+    await act(page, 'return s.actions.moveFurniture(p[0], { x: p[1], z: p[2], restsOn: null });', id, wideBefore.x, wideBefore.z);
+    await until(page, id, `f.x === ${wideBefore.x} && f.z === ${wideBefore.z}`);
+    await settle(page);
     const red = await act(page, 'return s.scene.debugInfo().selectedOverlap;');
     check('…and is no longer red', red === false, red);
 

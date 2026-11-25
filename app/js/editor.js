@@ -41,6 +41,11 @@ const T = Object.freeze({
   furnitureList: 'この部屋の家具',
   noFurniture: 'まだ家具がありません。「家具を追加」から置いてみましょう。',
   roomSettings: '部屋の設定',
+  // design 2026-11-19: 編集モード is split in two, the furniture and the room (its shape, ceiling, doors and windows)
+  editPart: '編集するもの',
+  partFurniture: '家具',
+  partRoom: '部屋',
+  roomPartHint: '部屋の形・天井・ドアと窓を直します。3Dの丸いつまみでも動かせます。家具はうすく表示され、ここでは選べません。',
   roomName: '部屋の名前',
   floor: '床',
   addRoom: '部屋を追加',
@@ -95,6 +100,8 @@ const T = Object.freeze({
   // …and on the pieces of 収納のしかたがちがう家具 (design 2026-11-12 §4.2)
   slideOffNote: 'どの段も同じ数の「棚」で、列がそろっていると、前の棚が左右に動くスライド式になります。',
   foldOffNote: '中がすべて「棚」か「ハンガー掛け」のとき、折れ戸が付きます。',
+  // ハンガーラックの形 (design 2026-11-18 §2): a コーナーハンガーラック drawn as a plain rack
+  cornerOffNote: 'どの段も区画が2つ以上あると、左の区画が横のパイプ、ほかが奥のパイプのL字になります。',
   lidNote: (cover) => `「ふた」はいちばん上の段だけです。ふたを開けると、${cover}ごと床板が上がります。`,
   lidShutNote: '奥行きが足りないため、引き出しが奥まで入ります。「ふた」は開きません。',
   generic: 'うまくいきませんでした。もう一度お試しください。',
@@ -104,15 +111,77 @@ const T = Object.freeze({
   // 部屋の形 (design 2026-11-05 §7.8) and the furniture view's new parts (§7.9)
   shape: '部屋の形',
   editShape: '形を直す',
-  shapeLead: '角をドラッグして動かせます。壁や角を押すと、長さや角度を数字で直せます。',
+  shapeLead: '角をドラッグして動かせます。壁を押すと押し出し、角を押すと斜めに切れます。長さや角度は数字でも直せます。',
   planLabel: '上から見た部屋の形',
   planFront: '手前',
   wallLength: '長さ',
   wallHelp: '長さを変えると、この壁の終わりの角が動きます。ほかの壁は向きを変えずに伸び縮みします。',
   addCorner: '角を足す',
+  undo: '戻す',
+  planBig: '図を大きく',
+  slotHint: '図の中の壁（辺）か角をタップすると、ここで長さや角度を直せます。',
+  planSmall: '元の大きさ',
+  planFit: '全体を表示',
+  planPieces: '家具を表示',
+  redo: 'やり直す',
+  undoBar: '部屋の変更を戻す・やり直す',
+  undoDone: '1つ前に戻しました',
+  redoDone: 'やり直しました',
   cornerAngle: '角度（内側）',
   cornerHelp: '角度を変えると、次の壁の向きが変わります。',
   removeCorner: 'この角を消す',
+  // 斜めの天井 (design 2026-11-11)
+  ceiling: '天井',
+  ceilingFlat: '水平',
+  ceilingSloped: '斜め',
+  slopeLow: '壁ぎわの高さ',
+  ceilHeight: '天井の高さ',
+  wallHeight: 'この壁の高さ',
+  cornerHeight: '角の高さ',
+  cornerHeightHelp: '天井の高さより低くすると、この角の縦の辺が短くなり、両どなりの壁の上のふちと天井がこの角へ向かって下がります。',
+  cornerHeightInner: '内側にへこんだ角や、まっすぐな壁の途中の角は、高さを変えられません。',
+  wallHeightHelp: '天井の高さより低くすると、天井がこの壁から部屋の反対側へ向かって斜めになります。',
+  wallHeightOver: (h) => `天井の高さ（${h}cm）より高くはできません。先に天井の高さを上げてください。`,
+  ceilHeightHelp: '水平な天井と、斜めにしていない壁の高さです。部屋全体で同じです。',
+  slopeRun: '斜めの幅',
+  slopeHelp: '壁ぎわの高さから、斜めの幅だけ部屋の中へ進むと、水平な天井の高さになります。',
+  ceilingTemplates: '天井の形',
+  ceilingTemplatesHelp: '屋根裏のように、天井を斜めにします。家具は動きません。',
+  atticOne: '屋根裏（片側が斜め）',
+  atticTwo: '屋根裏（両側が斜め）',
+  ceilingLevel: '天井を水平に',
+  ceilingSaved: '天井の形を変えました',
+  ceilingSame: 'もうこの天井の形になっています。',
+  ceilingReplaceTitle: (label) => `今の天井を「${label}」に置き換えますか？`,
+  ceilingReplaceBody: '今の斜めの天井（壁ぎわの高さ・斜めの幅）は使わなくなります。',
+  ceilingFlatTitle: '斜めの天井をなくして、天井を水平にしますか？',
+  ceilingFlatOk: '水平にする',
+  // 下がり天井 (design 2026-11-18)
+  drops: '下がり天井',
+  dropsHelp: '梁やエアコンのまわりなど、天井が箱のように下がっているところです。家具は動きません。',
+  dropsNone: 'まだありません。',
+  dropAdd: '下がり天井を足す',
+  dropRemove: 'この下がり天井を消す',
+  dropLeft: '左の壁から',
+  dropBack: '奥の壁から',
+  dropWidth: '横幅',
+  dropDepth: '奥行き',
+  dropLow: '下の高さ（床から）',
+  dropTooLow: '天井が低すぎるため、下がり天井を足せません。',
+  // 壁を押し出す・角を斜めに切る (design 2026-11-15)
+  pushTitle: '壁を押し出す',
+  pushHelp: '図の黄色の範囲を青い丸で外へ引くと出っ張り、中へ押すとへこみます。①②を違う長さにすると斜めの壁になります。中へは − を付けます。',
+  pushFrom: '壁の始まりから',
+  pushWidth: '押し出す幅',
+  pushD1: '①側の出す長さ',
+  pushD2: '②側の出す長さ',
+  cutTitle: '角を斜めに切る',
+  cutHelp: '図の青い丸を部屋の内側へ引くと、この角が斜めの壁になります。①は前の壁、②は次の壁に沿った長さです。へこんだ角では、すき間を斜めに埋めます。',
+  cutC1: '①側の長さ',
+  cutC2: '②側の長さ',
+  editApply: 'この形にする',
+  editCancel: 'やめる',
+  editWaiting: '形を変えている途中です。「この形にする」か「やめる」を押してください。',
   templates: 'ひな形から作る',
   templatesHelp: '今の全体の大きさで、その形にします。',
   freeDraw: '自由に描く',
@@ -131,6 +200,10 @@ const T = Object.freeze({
   openingHeight: '高さ',
   openingSill: '床からの高さ',
   openingHelp: '距離は、部屋の中から壁を見たときの左の端からです。',
+  openingMove: '動かす',
+  openingMoveHelp: '3Dでつかんで動かすこともできます。ふちの丸を引くと大きさが変わります。',
+  openingStop: 'これ以上は動かせません。',
+  moveLeft: '左へ1cm', moveRight: '右へ1cm', moveUp: '上へ1cm', moveDown: '下へ1cm',
   openingSwing: '開く向き',
   openingHinge: '吊元（ちょうつがいの側）',
   // (design 2026-11-15 §2, §3)
@@ -150,6 +223,8 @@ const T = Object.freeze({
   openingsHidden: (n) => `ドア・窓${n}個は天井より上になるため、表示されません（天井を高くすると戻ります）。`,
   reshapeTitle: '部屋の形を変えますか？',
   reshapeOk: '形を変える',
+  dropsLost: (n) => `下がり天井が${n}つなくなります（新しい部屋の外になるため）。`,
+  slopesLost: (n) => `斜めの天井が${n}つなくなります（その壁がなくなるか、壁の線が部屋の中を通るようになるため）。`,
   replaceBody: '今の部屋の形は使わなくなります。',
   replaceOk: '置き換える',
   positionShaped: '位置（部屋の端からの距離）',
@@ -175,6 +250,7 @@ const BED_STYLES = new Set(['bed', 'slatbed', 'loftbed', 'liftbed', 'pipebed', '
 // first preset.
 const TYPICAL = { desk: 'desk', bed: 'bed', shelf: 'bookshelf', storage: 'chest', small: 'drawercase', other: 'custom',
   kitchen: 'cupboard', washroom: 'vanity', entrance: 'shoebox', living: 'tvboard' };
+const PART_KEY = 'shimai.editor.part';        // localStorage: 家具 or 部屋, the part of 編集モード last shown
 const CATALOG_KEY = 'shimai.editor.catalog';  // localStorage: the catalog chip last shown
 const PEDESTAL_KINDS = ['drawer', 'shelf', 'door'];
 const ON_OFF = [['off', 'なし'], ['on', 'あり']]; // a part's toggle in 部品
@@ -241,6 +317,7 @@ function show(node, visible) {
 
 // A button that cannot be used right now but keeps the keyboard focus: aria-disabled, and its click handler checks
 // isOff. A disabled button would drop the focus to <body>, where the arrow keys move the selected piece.
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const setOff = (node, off) => setAttr(node, 'aria-disabled', off ? 'true' : null);
 const isOff = (node) => node.getAttribute('aria-disabled') === 'true';
 
@@ -500,6 +577,24 @@ const voidsOf = (model, f) => (model.frontRule(f)?.closed || model.styleOf(f) ==
 // What lies on a bed's base: its mattress, or the mats of a 畳ベッド (look tatami on a 床板下のふた bed).
 const bedCover = (model, f) => (model.styleOf(f) === 'lidbed' && model.lookOf(f) === 'tatami' ? 'tatami' : 'mattress');
 
+// ハンガーラックの形 (design 2026-11-18 §4; the twin of ui.js / editor.js): what a rack with a look stands on, under its
+// cells. An A型, a コーナー and a カバー付き rack: open under the lowest board (feet, no casters); a 突っ張り rack: open
+// under the lowest and over the highest board, with a pad (bar) at each end of each pole; a 壁付け hanger: its frame.
+function hangerLookShapes(model, f, inner, W, H, fm, band, list) {
+  const look = model.lookOf(f);
+  if (look === 'tension') {
+    band('open', inner, 0, fm.bottom);
+    band('open', inner, H - fm.top, H);
+    const pw = Math.min(fm.side * 2, W / 4), ph = Math.min(fm.bottom, fm.top, H / 8) * 0.5;
+    for (const x0 of [-W / 2, W / 2 - pw]) {
+      list.push({ shape: 'bar', x0, x1: x0 + pw, y0: 0, y1: ph });
+      list.push({ shape: 'bar', x0, x1: x0 + pw, y0: H - ph, y1: H });
+    }
+  } else if (look !== 'wall') {
+    band('open', inner, 0, fm.bottom * 0.55);
+  }
+}
+
 // What the rules of 収納のしかたがちがう家具 draw over a piece's cells (design 2026-11-12 §4.1; ui.js withVariants): `list`
 // with a shape right before the first cell it covers and a mark on the cells.
 //   フラップ扉 (model.flapRuns): { shape: 'flap' } per run; its cells leaf one | top | mid | bottom, face 'flap'
@@ -545,6 +640,13 @@ function withVariants(model, f, cells, list) {
   const glass = model.glassSlideRows(f, cells);
   if (glass.length) {
     for (const c of cells) if ((c.partRole ?? 'main') === 'main' && glass.includes(c.row)) marks.set(c.id, { face: 'glass' });
+  }
+  // カバー付きハンガーラック (design 2026-11-18 §4): the cover's front over every cell, the cells behind it see-through
+  if (model.lookOf(f) === 'cover' && cells.length) {
+    const fm = model.frameMetrics(f);
+    const W = Math.max(1, Number(f.width) || 1), H = Math.max(1, Number(f.height) || 1);
+    put(cells[0].id, { shape: 'cover', x0: -W / 2, x1: W / 2, y0: fm.bottom * 0.55, y1: H });
+    for (const c of cells) marks.set(c.id, { face: 'cover' });
   }
   if (!marks.size && !before.size) return list;
   return list.flatMap((e) => {
@@ -648,6 +750,8 @@ function pieceShapes(model, f, cells, W, H) {
     } else {
       list.push({ shape: bedCover(model, f), x0: -W / 2, x1: W / 2, y0: deckTop, y1: H });
     }
+  } else if (style === 'hanger' && model.lookOf(f)) {
+    hangerLookShapes(model, f, inner, W, H, fm, band, list);              // ハンガーラックの形 (design 2026-11-18 §4)
   } else if (style === 'hanger' || style === 'rack') {
     const gap = style === 'hanger' ? fm.bottom * 0.55 : Math.max(0, fm.bottom - fm.divider);
     if (gap > 0) list.push({ shape: 'open', ...inner, y0: 0, y1: gap });
@@ -965,7 +1069,7 @@ function createTitle(label, onPick) {
 
 // ------------------------------------------------------------------------------------------- editor
 
-export function createEditor(root, { actions, model, ui }) {
+export function createEditor(root, { actions, model, ui, onHandles = null, onPart = null }) {
   doc = root.ownerDocument || globalThis.document;
   const win = doc.defaultView || globalThis;
   const appEl = root.closest?.('#app') || doc.getElementById('app');
@@ -994,6 +1098,8 @@ export function createEditor(root, { actions, model, ui }) {
   let shapeRoomId = null;
   let shapeSel = null;          // { kind: 'wall' | 'corner', id } or null
   let dragShape = null;         // { id, gesture, base, frame, outline }: a corner being dragged
+  let sceneDrag = null;         // { roomId, room, base, frame, shape }: a handle of the room dragged in 3D (§1B)
+  let handlesSent = null;       // what the scene was last told about the room's handles
   let drawing = null;           // { points, hover, frame, msg, closing }
   let pendingShape = null;      // the outline last sent, until the room has it (or it was refused or dropped)
   let shapeQueue = Promise.resolve();
@@ -1006,8 +1112,18 @@ export function createEditor(root, { actions, model, ui }) {
   let openSel = null;           // the id of the door or window picked in the picked wall's panel (design 2026-11-12)
   let openMsg = '';             // a refusal about the picked wall's doors and windows
   let openBusy = 0;             // adds and removals of them in flight
+  let dropSel = null;           // the id of the 下がり天井 box picked in the shape view (design 2026-11-18)
+  let shapeEdit = null;         // design 2026-11-15: { kind: 'push', id, from, width, d1, d2, len, seed } on the wall picked,
+                                // or { kind: 'cut', id, c1, c2, seed } on the corner picked; shown, not saved, until この形にする
+  let knobDrag = null;          // { key, gesture, base, start, frame }: one of its knobs being dragged
   let tplAsking = false;        // 今の形を「…」に置き換えますか？ is open
   let backCan = false;          // what device back was last told (ui.refreshHistory)
+  // design 2026-11-19: what 編集モード edits now, 'furniture' (pick, add, move and size pieces) or 'room' (its shape,
+  // ceiling, doors and windows, and the room's handles in 3D; the pieces are faint and cannot be picked there).
+  let part = 'furniture';
+  let showPieces = false;       // 家具を表示 in the shape view's figure (design 2026-11-20)
+  try { if (win.localStorage.getItem(PART_KEY) === 'room') part = 'room'; } catch { /* blocked storage */ }
+  let partSent = null;          // what the page was last told (onPart)
   let bigToast = null;          // { id, note, dismiss }: the last toast saying piece `id` sticks out (tooBigNote)
 
   // long: the toast stays until it can be read (ui.js TOAST_READ), for tooBigNote. → dismiss() or null.
@@ -1180,6 +1296,10 @@ export function createEditor(root, { actions, model, ui }) {
     sampleBtn.addEventListener('click', () => removeSamples());
 
     const hint = h('p', { class: 'ed-hint' }, ic('tap', 18), h('span', { text: T.roomHint }));
+    const roomHint = h('p', { class: 'ed-hint' }, ic('info', 18), h('span', { text: T.roomPartHint }));
+    const partSeg = createSeg(T.editPart, [['furniture', T.partFurniture], ['room', T.partRoom]], (v) => setPart(v));
+    partSeg.group.classList.add('ed-part');
+    partSeg.group.dataset.act = 'edit-part';
 
     // 家具を追加 (SPEC §13.6): a button per catalog section, drawn with a typical piece of it — the kinds, then under
     // 家じゅうの収納 the places (design 2026-11-06 §2.2) — then すべての家具を見る and マイ家具; each opens the catalog there.
@@ -1248,11 +1368,15 @@ export function createEditor(root, { actions, model, ui }) {
       h('div', { class: 'ed-shape-info' }, shapeLine, openLine, editShape)));
     shapeSec.classList.add('ed-shape-sec');
 
-    const rootEl = h('div', { class: 'ed-view ed-roomview', hidden: true }, head, sample, hint,
+    const listSec = section([T.furnitureList, listCount], list, empty);
+    const undoBar = createUndoBar();
+    const rootEl = h('div', { class: 'ed-view ed-roomview', hidden: true }, head, partSeg.group, undoBar.root, sample, hint, roomHint,
       adder,
-      section([T.furnitureList, listCount], list, empty),
+      listSec,
       shapeSec,
       settings);
+    const furnitureEls = [hint, adder, listSec];
+    const roomEls = [undoBar.root, roomHint, shapeSec, settings];
 
     function createRow() {
       const mini = h('span', { class: 'ed-frow-mini' });
@@ -1285,18 +1409,26 @@ export function createEditor(root, { actions, model, ui }) {
       rowFor: (fid) => list.querySelector(`[data-fid="${CSS.escape(fid)}"]`),
       firstFocusable: () => cats.querySelector('button'),
       editShape,
+      undoBar,
       focusName: () => nameField.input.focus(),
       update(state) {
         const room = state.room;
         const rooms = model.sortRooms(state.rooms);
+        undoBar.update(state);
+        if (rootEl.dataset.part !== part) {
+          rootEl.dataset.part = part;
+          partSeg.set(part);
+          for (const n of furnitureEls) show(n, part === 'furniture');
+          for (const n of roomEls) show(n, part === 'room');
+        }
         if (changed(head, [room, state.rooms, state.roomFurniture.length, epoch])) {
           title.set(room.name, rooms.map((r) => ({ value: r.id, label: r.name })), room.id);
           setText(subDims, model.formatDims(room));
           setText(subCount, `家具 ${state.roomFurniture.length}`);
         }
-        if (changed(sample, [state.items, removingSamples])) {
+        if (changed(sample, [state.items, removingSamples, part])) {
           const n = state.items.filter((i) => i.sample === true).length;
-          show(sample, n > 0);
+          show(sample, n > 0 && part === 'furniture');
           setText(sampleText, removingSamples
             ? `サンプルの物を削除しています…（残り${n}個）`
             : `サンプルの物が${n}個入っています。自分の物を登録する前に、まとめて削除できます。`);
@@ -1558,7 +1690,7 @@ export function createEditor(root, { actions, model, ui }) {
   const sameSel = (a, b) => (a?.kind ?? null) === (b?.kind ?? null) && (a?.id ?? null) === (b?.id ?? null);
   // What the shape view shows and the next edit starts from: the corner being dragged, else the last outline sent that
   // the room does not have yet, else the room's own (a room without one: its rectangle, ids back, right, front, left).
-  const shapeShown = () => dragShape?.outline ?? pendingShape ?? (S?.room ? model.roomOutline(S.room) : []);
+  const shapeShown = () => dragShape?.outline ?? sceneDrag?.shape ?? pendingShape ?? (S?.room ? model.roomOutline(S.room) : []);
   const shapeTooSmall = (f) => `「${nameOf(f)}」が入らなくなるため、部屋をこの形にはできません。`;
   // The focus is somewhere the shape view may take it from (in the view, on its ←, or nowhere).
   const focusInShape = () => {
@@ -1566,13 +1698,58 @@ export function createEditor(root, { actions, model, ui }) {
     return !a || onBody(a) || a === backBtn || shapeView.root.contains(a);
   };
 
+  // 戻す・やり直す (design 2026-11-20): the room's last edits (shape, sizes, ceiling, corners, doors and windows), one
+  // bar in the room part of the room view and one in the shape view. Off while there is nothing to take back or to
+  // redo, while drawing, and on a page that cannot write.
+  function createUndoBar() {
+    const undoBtn = btn('ed-btn-secondary ed-btn-sm', 'undo', T.undo, { 'data-act': 'undo' });
+    const redoBtn = btn('ed-btn-secondary ed-btn-sm', 'redo', T.redo, { 'data-act': 'redo' });
+    const root = h('div', { class: 'ed-undo', role: 'group', 'aria-label': T.undoBar }, undoBtn, redoBtn);
+    let busy = false;
+    const step = (back) => {
+      const room = S?.room;
+      const n = back ? S?.roomHistory?.undo : S?.roomHistory?.redo;
+      if (!room || busy || !n || !canEdit() || drawing) return;
+      busy = true;
+      // what is half done in the shape view (a push or a cut shown, a press on the figure) is dropped first; a number
+      // typed in a field was saved as the button took the focus, so that is the step taken back
+      if (view === 'shape') dropShapeWork();
+      // a door's or window's ← → steps still waiting are saved first, so 戻す takes them back (and they never land
+      // after it, over the room it wrote back)
+      flushSize();
+      const waiting = flushOpening();
+      run(Promise.resolve(waiting).then(() => (back ? actions.undoRoom(room.id) : actions.redoRoom(room.id))))
+        .finally(() => { busy = false; rerender(); });
+    };
+    undoBtn.addEventListener('click', () => step(true));
+    redoBtn.addEventListener('click', () => step(false));
+    return {
+      root,
+      step,
+      update(state) {
+        const h = state.roomHistory ?? { undo: 0, redo: 0 };
+        const off = !canEdit() || !!drawing;
+        setOff(undoBtn, off || !h.undo);
+        setOff(redoBtn, off || !h.redo);
+      },
+    };
+  }
+
   // The shape view (design 2026-11-05 §7.8): the figure from above, the panel of the wall or corner picked in it,
   // ひな形から作る and 自由に描く; while drawing, the drawing's own bar in place of the panels and both sections.
   function createShapeView() {
     const sub = h('p', { class: 'ed-sub' });
     const head = h('header', { class: 'ed-head' }, h('h2', { class: 'ed-title', text: T.shape }), sub);
     const lead = h('p', { class: 'ed-lead ed-shape-lead', text: T.shapeLead });
-    const plan = createPlan({ doc, label: T.planLabel, front: T.planFront });
+    const plan = createPlan({ doc, label: T.planLabel, front: T.planFront, words: { big: T.planBig, small: T.planSmall, fit: T.planFit } });
+    // 家具を表示 (design 2026-11-20): the pieces on the floor are left out of the figure unless asked for
+    const piecesBtn = btn('ed-btn-secondary ed-btn-sm ed-plan-pieces-btn', null, T.planPieces, { 'data-act': 'plan-pieces', 'aria-pressed': 'false' });
+    piecesBtn.addEventListener('click', () => {
+      showPieces = !showPieces;
+      setAttr(piecesBtn, 'aria-pressed', String(showPieces));
+      rerender();
+    });
+    plan.tools.prepend(piecesBtn);
     plan.on('select', onShapeSelect);
     plan.on('drag', onShapeDrag);
     plan.on('drop', onShapeDrop);
@@ -1580,6 +1757,9 @@ export function createEditor(root, { actions, model, ui }) {
     plan.on('drawpoint', onDrawPoint);
     plan.on('drawclose', () => closeDrawing());
     plan.on('hover', onDrawHover);
+    plan.on('knobstart', onKnobStart);
+    plan.on('knob', onKnob);
+    plan.on('knobdrop', onKnobDrop);
 
     // While drawing: what to do, how many corners so far, ひとつ戻す and やめる, and why a corner was not taken.
     const drawCount = h('p', { class: 'ed-shape-count' });
@@ -1595,6 +1775,12 @@ export function createEditor(root, { actions, model, ui }) {
     // 壁k: its length and 角を足す; 角k: its inside angle and この角を消す. A refusal shows on the panel or its field.
     const wallTitle = h('h3', { class: 'ed-sec-title' });
     const lenField = createField({ label: T.wallLength, unit: 'cm', number: true, onCommit: (raw) => commitWallLength(raw, lenField) });
+    // 辺の長さ (design 2026-11-20): typed in the figure where the wall's length is; an error stays by the field there
+    plan.on('length', (wallId, raw, fail) => {
+      if (shapeSel?.kind !== 'wall' || shapeSel.id !== wallId) return;
+      const err = commitWallLength(raw, lenField);
+      if (typeof err === 'string' && err) fail(err);
+    });
     const addCornerBtn = btn('ed-btn-secondary', 'plus', T.addCorner, { 'data-act': 'add-corner' });
     addCornerBtn.addEventListener('click', () => addShapeCorner());
     const wallMsg = h('p', { class: 'ed-msg ed-shape-msg', role: 'alert', hidden: true });
@@ -1620,7 +1806,17 @@ export function createEditor(root, { actions, model, ui }) {
     };
     const removeOpenBtn = btn('ed-btn-secondary ed-btn-sm ed-btn-danger-text', 'trash', T.removeDoor, { 'data-act': 'remove-opening' });
     removeOpenBtn.addEventListener('click', () => removeOpening());
-    const openEdit = h('div', { class: 'ed-open-edit', hidden: true }, openTitle, kindSel.root,
+    // 動かす (design 2026-11-18 §2): 1 cm a press along the wall (← →), a window also up and down (↑ ↓), held: on
+    const moveBtns = [['offset', -1, T.moveLeft, 'ed-rot-l'], ['offset', 1, T.moveRight, 'ed-rot-r'], ['sill', 1, T.moveUp, ''], ['sill', -1, T.moveDown, 'ed-rot-d']]
+      .map(([key, delta, label, rot]) => {
+        const b = h('button', { type: 'button', class: `ed-step ed-move-step ${rot}`.trim(), 'data-open-step': `${key}:${delta}`, 'aria-label': label, title: label, 'data-sheet-nodrag': '' }, ic('arrowUp', 18));
+        holdRepeat(b, () => stepOpening(key, delta));
+        return b;
+      });
+    const moveRow = h('div', { class: 'ed-field ed-open-move' }, h('span', { class: 'ed-label', 'aria-hidden': 'true', text: T.openingMove }),
+      h('div', { class: 'ed-move-btns', role: 'group', 'aria-label': T.openingMove }, moveBtns),
+      h('p', { class: 'ed-shape-help', text: T.openingMoveHelp }));
+    const openEdit = h('div', { class: 'ed-open-edit', hidden: true }, openTitle, kindSel.root, moveRow,
       h('div', { class: 'ed-grid2' }, offField.root, widField.root, heiField.root, sillField.root),
       h('p', { class: 'ed-shape-help', text: T.openingHelp }), swingSeg.root, hingeSeg.root, openSeg.root,
       h('div', { class: 'ed-actions' }, removeOpenBtn));
@@ -1648,15 +1844,64 @@ export function createEditor(root, { actions, model, ui }) {
       setText(b.children[0], model.openingWords(p));
       setText(b.children[1], `左から${model.formatCm(p.s0)}cm · 幅${model.formatCm(p.width)}cm`);
     };
+    // 天井: 水平 or 斜め over this wall; when 斜め, 壁ぎわの高さ and 斜めの幅 with the angle; a wall whose line runs through
+    // the room says why it cannot (design 2026-11-11 §1, §3).
+    const ceilButtons = [['flat', T.ceilingFlat], ['slope', T.ceilingSloped]].map(([value, text]) =>
+      h('button', { type: 'button', class: 'ed-seg-btn', 'data-ceiling': value, 'aria-pressed': 'false' }, text));
+    const ceilSeg = h('div', { class: 'ed-seg', role: 'group', 'aria-label': T.ceiling }, ceilButtons);
+    ceilSeg.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ceiling]');
+      if (b && b.getAttribute('aria-pressed') !== 'true' && !isOff(b) && e.detail < 2) pickCeiling(b.dataset.ceiling);
+    });
+    const lowField = createField({ label: T.slopeLow, unit: 'cm', number: true, onCommit: (raw) => commitSlope('low', raw, lowField) });
+    const runField = createField({ label: T.slopeRun, unit: 'cm', number: true, onCommit: (raw) => commitSlope('run', raw, runField) });
+    const slopeInfo = h('p', { class: 'ed-shape-help ed-shape-slopeinfo' });
+    const slopeFields = h('div', { class: 'ed-shape-slopefields', hidden: true }, h('div', { class: 'ed-grid2' }, lowField.root, runField.root), slopeInfo);
+    const ceilWhy = h('p', { class: 'ed-shape-help ed-shape-ceilwhy', id: uid('ceilwhy'), hidden: true });
+    // この壁の高さ (design 2026-11-19): a flat wall made lower slopes the ceiling from it (a sloped one has 壁ぎわの高さ).
+    const wallHField = createField({ label: T.wallHeight, unit: 'cm', number: true, onCommit: (raw) => commitWallHeight(raw, wallHField) });
+    wallHField.root.dataset.part = 'wall-height';
+    const wallHPart = h('div', { class: 'ed-shape-wallh', hidden: true }, wallHField.root, h('p', { class: 'ed-shape-help', text: T.wallHeightHelp }));
+    const ceilMsg = h('p', { class: 'ed-msg ed-shape-msg', role: 'alert', hidden: true });
+    // 天井の高さ: the room's height (the flat ceiling and the walls not sloped), the same field as the room panel's.
+    const ceilHField = createField({ label: T.ceilHeight, unit: 'cm', number: true, onCommit: (raw) => commitRoom({ height: parseCm(raw) }, ceilHField) });
+    ceilHField.root.dataset.part = 'ceil-height';
+    const ceilPart = h('div', { class: 'ed-shape-ceil', 'data-part': 'ceiling' },
+      h('h4', { class: 'ed-shape-subtitle', text: T.ceiling }), ceilHField.root,
+      h('p', { class: 'ed-shape-help', text: T.ceilHeightHelp }), wallHPart, ceilSeg, ceilWhy, slopeFields, ceilMsg);
+    // 壁を押し出す and 角を斜めに切る (design 2026-11-15): the numbers of the change shown on the figure, この形にする, やめる.
+    const editField = (label, key) => createField({ label, unit: 'cm', number: true, onCommit: (raw) => commitEditField(key, raw) });
+    const fFrom = editField(T.pushFrom, 'from'), fWidth = editField(T.pushWidth, 'width');
+    const fD1 = editField(T.pushD1, 'd1'), fD2 = editField(T.pushD2, 'd2');
+    const fC1 = editField(T.cutC1, 'c1'), fC2 = editField(T.cutC2, 'c2');
+    const editBtns = (kind) => {
+      const ok = btn('ed-btn-primary', 'check', T.editApply, { 'data-act': `${kind}-apply` });
+      const no = btn('ed-btn-secondary', 'close', T.editCancel, { 'data-act': `${kind}-cancel` });
+      ok.addEventListener('click', () => { if (!isOff(ok)) applyEdit(); });
+      no.addEventListener('click', () => { if (!isOff(no)) cancelEdit(); });
+      return { ok, no, row: h('div', { class: 'ed-actions' }, ok, no) };
+    };
+    const pushBtns = editBtns('push'), cutBtns = editBtns('cut');
+    const pushSec = h('div', { class: 'ed-shape-edit ed-shape-push' }, h('h4', { class: 'ed-sec-title', text: T.pushTitle }),
+      h('div', { class: 'ed-shape-editgrid' }, fFrom.root, fWidth.root, fD1.root, fD2.root),
+      h('p', { class: 'ed-shape-help', text: T.pushHelp }), pushBtns.row);
+    const cutSec = h('div', { class: 'ed-shape-edit ed-shape-cut' }, h('h4', { class: 'ed-sec-title', text: T.cutTitle }),
+      h('div', { class: 'ed-shape-editgrid' }, fC1.root, fC2.root),
+      h('p', { class: 'ed-shape-help', text: T.cutHelp }), cutBtns.row);
     const wallPanel = h('div', { class: 'ed-shape-panel ed-shape-wall', hidden: true }, wallTitle, lenField.root,
-      h('p', { class: 'ed-shape-help', text: T.wallHelp }), h('div', { class: 'ed-actions' }, addCornerBtn), wallMsg, openSec);
+      h('p', { class: 'ed-shape-help', text: T.wallHelp }), h('div', { class: 'ed-actions' }, addCornerBtn), pushSec, wallMsg, openSec, ceilPart);
     const cornerTitle = h('h3', { class: 'ed-sec-title' });
     const angField = createField({ label: T.cornerAngle, unit: '°', number: true, onCommit: (raw) => commitCornerAngle(raw, angField) });
     const removeCornerBtn = btn('ed-btn-secondary', 'minus', T.removeCorner, { 'data-act': 'remove-corner' });
     removeCornerBtn.addEventListener('click', () => removeShapeCorner());
     const cornerMsg = h('p', { class: 'ed-msg ed-shape-msg', role: 'alert', hidden: true });
+    // 角の高さ (design 2026-11-20): the top of this corner's upright edge; an inner, dented corner says it cannot.
+    const cornerHField = createField({ label: T.cornerHeight, unit: 'cm', number: true, onCommit: (raw) => commitCornerHeight(raw, cornerHField) });
+    cornerHField.root.dataset.part = 'corner-height';
+    const cornerHWhy = h('p', { class: 'ed-shape-help ed-shape-cornerhwhy', text: T.cornerHeightInner, hidden: true });
+    const cornerHPart = h('div', { class: 'ed-shape-cornerh' }, cornerHField.root, h('p', { class: 'ed-shape-help', text: T.cornerHeightHelp }));
     const cornerPanel = h('div', { class: 'ed-shape-panel ed-shape-corner', hidden: true }, cornerTitle, angField.root,
-      h('p', { class: 'ed-shape-help', text: T.cornerHelp }), h('div', { class: 'ed-actions' }, removeCornerBtn), cornerMsg);
+      h('p', { class: 'ed-shape-help', text: T.cornerHelp }), cornerHPart, cornerHWhy, h('div', { class: 'ed-actions' }, removeCornerBtn), cutSec, cornerMsg);
 
     // ひな形から作る: the four shapes over the room's present bounds, each drawn small on its button.
     const tplGrid = h('div', { class: 'ed-shape-tplgrid' });
@@ -1676,11 +1921,78 @@ export function createEditor(root, { actions, model, ui }) {
     const drawSec = section(T.freeDraw, h('p', { class: 'ed-shape-help', text: T.drawHelp }), h('div', { class: 'ed-actions' }, drawBtn));
     drawSec.classList.add('ed-shape-drawsec');
 
+    // 天井の形: the attic templates and a level ceiling, each with a small side view.
+    const side = (pts) => {
+      const svg = doc.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 56 40');
+      svg.setAttribute('class', 'ed-ceil-pic');
+      svg.setAttribute('aria-hidden', 'true');
+      const poly = doc.createElementNS(SVG_NS, 'polygon');
+      poly.setAttribute('points', pts);
+      svg.append(poly);
+      return svg;
+    };
+    const ceilTpls = [['one', T.atticOne, '2,38 2,20 22,4 54,4 54,38'], ['two', T.atticTwo, '2,38 2,20 18,4 38,4 54,20 54,38'],
+      ['flat', T.ceilingLevel, '2,38 2,4 54,4 54,38']];
+    const ceilGrid = h('div', { class: 'ed-shape-tplgrid ed-shape-ceilgrid' }, ceilTpls.map(([kind, label, pts]) =>
+      h('button', { type: 'button', class: 'ed-shape-tpl', 'data-ceiling-template': kind },
+        h('span', { class: 'ed-shape-tplpic' }, side(pts)),
+        h('span', { class: 'ed-shape-tpllabel' }, ...label.split(/(?=（)/).flatMap((part, i) => (i ? [h('wbr'), part] : [part]))))));
+    ceilGrid.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ceiling-template]');
+      if (b && e.detail < 2) applyCeilingTemplate(b.dataset.ceilingTemplate);
+    });
+    const ceilTplMsg = h('p', { class: 'ed-msg ed-shape-tplmsg', role: 'alert', hidden: true });
+    const ceilSec = section(T.ceilingTemplates, h('p', { class: 'ed-shape-help', text: T.ceilingTemplatesHelp }), ceilGrid, ceilTplMsg);
+    ceilSec.classList.add('ed-shape-tpls', 'ed-shape-ceilsec');
+
+    // 下がり天井 (design 2026-11-18): the room's boxes, each a row that opens its fields; 足す adds one in the middle.
+    const dropList = h('ul', { class: 'ed-open-list ed-drop-list' });
+    const dropNone = h('p', { class: 'ed-shape-help ed-drop-none', text: T.dropsNone });
+    const dropField = (label, key) => {
+      const f = createField({ label, unit: 'cm', number: true, onCommit: (raw) => commitDrop(key, raw, f) });
+      f.root.dataset.drop = key;
+      return f;
+    };
+    const dLeft = dropField(T.dropLeft, 'left'), dBack = dropField(T.dropBack, 'back');
+    const dWidth = dropField(T.dropWidth, 'width'), dDepth = dropField(T.dropDepth, 'depth'), dLow = dropField(T.dropLow, 'low');
+    const dropRemoveBtn = btn('ed-btn-secondary ed-btn-sm ed-btn-danger-text', 'trash', T.dropRemove, { 'data-act': 'remove-drop' });
+    dropRemoveBtn.addEventListener('click', () => removeDrop());
+    const dropEdit = h('div', { class: 'ed-open-edit ed-drop-edit', hidden: true },
+      h('div', { class: 'ed-grid2' }, dLeft.root, dBack.root, dWidth.root, dDepth.root, dLow.root), h('div', { class: 'ed-actions' }, dropRemoveBtn));
+    const dropAddBtn = btn('ed-btn-secondary ed-btn-sm', 'plus', T.dropAdd, { 'data-act': 'add-drop' });
+    dropAddBtn.addEventListener('click', () => { if (!isOff(dropAddBtn)) addDrop(); });
+    dropList.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-drop-row]');
+      if (b) pickDrop(b.dataset.dropRow);
+    });
+    const dropMsg = h('p', { class: 'ed-msg ed-shape-msg ed-drop-msg', role: 'alert', hidden: true });
+    const dropSec = section(T.drops, h('p', { class: 'ed-shape-help', text: T.dropsHelp }), dropNone, dropList, dropEdit, dropMsg,
+      h('div', { class: 'ed-actions' }, dropAddBtn));
+    dropSec.classList.add('ed-shape-dropsec');
+    const createDropRow = () => h('li', {}, h('button', { type: 'button', class: 'ed-open-row', 'aria-expanded': 'false' },
+      h('span', { class: 'ed-open-rowname' }), h('span', { class: 'ed-open-rowsub' }), ic('chevronDown', 16, 'ed-ic ed-open-chev')));
+    const updateDropRow = (li, d, i) => {
+      const b = li.firstChild;
+      setAttr(b, 'data-drop-row', d.id);
+      setAttr(b, 'aria-expanded', String(d.id === dropSel));
+      setText(b.children[0], `${T.drops}${i + 1}`);
+      setText(b.children[1], `下の高さ${model.formatCm(d.low)}cm · ${model.formatCm(d.width)}×${model.formatCm(d.depth)}cm`);
+    };
+
+    const undoBar = createUndoBar();
+    const slotHint = h('p', { class: 'ed-shape-slothint', text: T.slotHint });
+    const slot = h('div', { class: 'ed-shape-slot' }, slotHint, wallPanel, cornerPanel);
     const rootEl = h('div', { class: 'ed-view ed-shapeview', hidden: true },
-      head, lead, plan.root, drawBar, wallPanel, cornerPanel, tpls, drawSec);
+      head, undoBar.root, lead, slot, plan.root, drawBar, ceilSec, dropSec, tpls, drawSec);
+    // design 2026-11-20: the picked wall's or corner's panel is in a slot above the figure, of one height whatever is
+    // picked (its panel scrolls in it), so the figure never moves as a wall or a corner is picked and the fields are
+    // right above it; with nothing picked the slot says what to do.
 
     let shownSel = '';   // the wall or corner the panel shows ('kind:id'): another one puts its field's value in afresh
     let shownOpen = '';  // …and the door or window its fields show
+    let shownDrop = '';  // …and the 下がり天井 box its fields show
+    let slopeShown = '';  // the wall whose slope the 壁ぎわの高さ / 斜めの幅 fields show
     const say = (node, text) => {
       setText(node, text || '');
       show(node, !!text);
@@ -1692,9 +2004,20 @@ export function createEditor(root, { actions, model, ui }) {
       drawMsg,
       msgOf: (kind) => (kind === 'wall' ? wallMsg : cornerMsg),
       openMsg: openMsgEl,
+      openEditEl: openEdit,
       openRow: (id) => Array.from(openList.querySelectorAll('[data-opening]')).find((b) => b.dataset.opening === id) ?? null,
       tplSay: (text) => say(tplMsg, text),
+      ceilSay: (text) => say(ceilMsg, text),
+      ceilTplSay: (text) => say(ceilTplMsg, text),
+      dropSay: (text) => say(dropMsg, text),
+      dropFieldOf: (key) => ({ left: dLeft, back: dBack, width: dWidth, depth: dDepth, low: dLow })[key],
+      lowField,
+      ceilHField,
+
+      runField,
+      undoBar,
       update(state) {
+        undoBar.update(state);
         const outline = shapeShown();
         if (shapeSel && !outline.some((c) => c.id === shapeSel.id)) shapeSel = null;
         const sel = drawing ? null : shapeSel;
@@ -1709,16 +2032,51 @@ export function createEditor(root, { actions, model, ui }) {
           }
           openSel = null;
         }
+        syncEdit(outline);
+        const res = editResult();
+        const preview = res?.outline && !res.same ? res.outline : null;
+        const marks = sel && shapeEdit && !dragShape ? editMarks(outline, shapeEdit) : null;
         setText(sub, `角 ${outline.length} · 全体 ${sizeWords(outline)}`);
-        for (const n of [lead, tpls, drawSec]) show(n, !drawing);
+        for (const n of [lead, tpls, drawSec, ceilSec, dropSec]) show(n, !drawing);
+        // 下がり天井: the room's boxes as stored (only while the figure shows the room's own shape)
+        {
+          const room = state.room;
+          const list = room ? model.normalizeDrops(room.drops) ?? [] : [];
+          if (dropSel && !list.some((d) => d.id === dropSel)) dropSel = null;
+          show(dropNone, !list.length);
+          show(dropList, list.length > 0);
+          let i = 0;
+          syncKeyed(dropList, list, (d) => d.id, createDropRow, (li, d) => updateDropRow(li, d, i++));
+          const d = list.find((x) => x.id === dropSel) ?? null;
+          const freshDrop = (d?.id ?? '') !== shownDrop;
+          shownDrop = d?.id ?? '';
+          show(dropEdit, !!d);
+          if (d) {
+            const b = model.outlineBounds(model.roomOutline(room));
+            dLeft.sync(model.formatCm(round6(d.x - d.width / 2 - b.x0)), { force: freshDrop });
+            dBack.sync(model.formatCm(round6(d.z - d.depth / 2 - b.z0)), { force: freshDrop });
+            dWidth.sync(model.formatCm(d.width), { force: freshDrop });
+            dDepth.sync(model.formatCm(d.depth), { force: freshDrop });
+            dLow.sync(model.formatCm(d.low), { force: freshDrop });
+          }
+          setOff(dropAddBtn, list.length >= model.DROP_LIMITS.max || !canEdit());
+        }
         show(drawBar, !!drawing);
         plan.update({
-          outline,
-          pieces: floorFootprints(state),
-          selected: sel,
+          outline: preview ?? outline,
+          base: preview ? outline : null,
+          span: marks?.span ?? null,
+          knobs: marks?.knobs ?? [],
+          pieces: showPieces ? floorFootprints(state) : [],
+          // (while a push or a cut is shown, the figure shows the new shape: the doors, windows and slopes of the room as
+          // it is come back once it is saved or dropped)
+          slopes: drawing || preview ? [] : slopeShapes(state.room, outline),
+          drops: drawing || preview ? [] : dropBoxes(state.room, outline),
+          drop: dropSel,
+          selected: preview ? null : sel,
           draw: drawing ? { points: drawing.points, hover: drawing.closing ? null : drawing.hover, closed: drawing.closing } : null,
-          frame: drawing?.frame ?? dragShape?.frame ?? null,
-          openings: placed,
+          frame: drawing?.frame ?? dragShape?.frame ?? knobDrag?.frame ?? (sceneDrag?.shape ? sceneDrag.frame : null) ?? null,
+          openings: preview ? [] : placed,
           opening: openSel,
         });
         const i = sel ? outline.findIndex((c) => c.id === sel.id) : -1;
@@ -1730,6 +2088,9 @@ export function createEditor(root, { actions, model, ui }) {
         const onCorner = i >= 0 && sel.kind === 'corner';
         show(wallPanel, onWall);
         show(cornerPanel, onCorner);
+        show(slotHint, !onWall && !onCorner);
+        show(slot, !drawing);
+        if (fresh) slot.scrollTop = 0;
         if (onWall) {
           setText(wallTitle, `壁${i + 1}`);
           lenField.sync(model.formatCm(model.wallsOf(outline)[i].length), { force: fresh });
@@ -1748,6 +2109,8 @@ export function createEditor(root, { actions, model, ui }) {
             heiField.sync(model.formatCm(p.height), { force: freshOpen });
             sillField.sync(model.formatCm(p.sill), { force: freshOpen });
             show(sillField.root, !door);
+            for (const b of moveBtns.slice(2)) show(b, !door);
+            for (const b of moveBtns) setOff(b, !canEdit());
             const group = Object.entries(model.OPENING_KINDS).filter(([, k]) => k.group === (door ? 'door' : 'window'));
             setText(kindSel.labelEl, door ? T.doorKind : T.windowKind);
             setOptions(kindSel.select, group.map(([v, k]) => ({ value: v, label: k.label })));
@@ -1767,11 +2130,70 @@ export function createEditor(root, { actions, model, ui }) {
           }
           for (const b of openAdd.children) setOff(b, openBusy > 0);
           say(openMsgEl, openMsg);
+          // the ceiling over it, as the room has it (a wall of a shape not saved yet: not there to slope)
+          const room = state.room;
+          const saved = room ? model.roomOutline(room) : [];
+          const own = saved.some((c) => c.id === sel.id) && model.sameShape(saved, outline);
+          const can = own && model.slopeWallOk(saved, sel.id);
+          const slope = own ? (model.normalizeSlopes(room.slopes, saved) ?? []).find((v) => v.wall === sel.id) ?? null : null;
+          show(ceilPart, own);
+          if (own) ceilHField.sync(model.formatCm(room.height), { force: fresh });
+          for (const b of ceilButtons) {
+            setAttr(b, 'aria-pressed', String(b.dataset.ceiling === (slope ? 'slope' : 'flat')));
+            const off = b.dataset.ceiling === 'slope' && !slope && !can;
+            setOff(b, off);
+            setAttr(b, 'aria-describedby', off && own ? ceilWhy.id : null);
+          }
+          setText(ceilWhy, can || slope ? '' : model.slopeProblem(room, { wall: sel.id, low: 100, run: 100 }) ?? '');
+          show(ceilWhy, own && !can && !slope);
+          show(slopeFields, !!slope);
+          show(wallHPart, own && can && !slope);
+          if (own && can && !slope) wallHField.sync(model.formatCm(room.height), { force: fresh || slopeShown !== '' });
+          else wallHField.setError('');
+          const anew = fresh || slopeShown !== (slope ? sel.id : '');
+          slopeShown = slope ? sel.id : '';
+          if (anew && !slope) {
+            lowField.setError('');
+            runField.setError('');
+          }
+          if (slope) {
+            const key2 = `${sel.id}:${slope.low}:${slope.run}`;
+            lowField.sync(model.formatCm(slope.low), { force: anew });
+            runField.sync(model.formatCm(slope.run), { force: anew });
+            if (changed(slopeInfo, [key2, room.height])) {
+              setText(slopeInfo, `角度 約${model.slopeAngle(room, slope)}° · 水平な天井は${model.formatCm(room.height)}cm。${T.slopeHelp}`);
+            }
+          }
+          if (fresh) say(ceilMsg, '');
         } else if (onCorner) {
           setText(cornerTitle, `角${i + 1}`);
           angField.sync(model.formatCm(model.cornerAngle(outline, i)), { force: fresh });
+          // 角の高さ: of the room as saved (a corner of a shape not saved yet has none to change)
+          const room = state.room;
+          const saved = room ? model.roomOutline(room) : [];
+          const own = !!room && saved.some((c) => c.id === sel.id) && model.sameShape(saved, outline);
+          const onHull = own && model.hullCornerIds(saved).has(sel.id);
+          show(cornerHPart, onHull);
+          show(cornerHWhy, own && !onHull);
+          if (onHull) cornerHField.sync(model.formatCm(Math.round(model.cornerTop(room, sel.id) * 10) / 10), { force: fresh });
+          else cornerHField.setError('');
         }
-        const msg = shapeMsg && shapeMsg.key === key ? shapeMsg.text : '';
+        if (onWall && shapeEdit?.kind === 'push') {
+          const e = shapeEdit;
+          fFrom.sync(model.formatCm(e.from), { force: fresh });
+          fWidth.sync(model.formatCm(e.width), { force: fresh });
+          fD1.sync(model.formatCm(e.d1), { force: fresh });
+          fD2.sync(model.formatCm(e.d2), { force: fresh });
+        } else if (onCorner && shapeEdit?.kind === 'cut') {
+          fC1.sync(model.formatCm(shapeEdit.c1), { force: fresh });
+          fC2.sync(model.formatCm(shapeEdit.c2), { force: fresh });
+        }
+        const waiting = editPending(shapeEdit);
+        for (const b of [pushBtns, cutBtns]) {
+          setOff(b.ok, !preview);
+          setOff(b.no, !waiting);
+        }
+        const msg = shapeMsg && shapeMsg.key === key ? shapeMsg.text : (res?.error ?? '');
         say(wallMsg, onWall ? msg : '');
         say(cornerMsg, onCorner ? msg : '');
         if (drawing) {
@@ -1797,6 +2219,7 @@ export function createEditor(root, { actions, model, ui }) {
   // 形を直す: the shape view of the room on screen, the focus on its figure.
   function openShape() {
     if (!S?.room || !canEdit() || view !== 'room') return;
+    part = 'room';
     shapeOpen = true;
     shapeRoomId = S.room.id;
     shapeSel = null;
@@ -1810,10 +2233,23 @@ export function createEditor(root, { actions, model, ui }) {
     rerender();
   }
 
+  // Before 戻す・やり直す: a push or a cut shown and a drag under way are dropped (the pick stays).
+  function dropShapeWork() {
+    shapeEdit = null;
+    knobDrag = null;
+    shapeMsg = null;
+    shapeView.plan.cancel();
+    dragShape = null;
+  }
+
   // Leaves the shape view: what was picked, dragged or drawn there is dropped (saves already sent go on).
   function leaveShape() {
+    if (shapeView.plan.isBig()) shapeView.plan.setBig(false);
+    shapeView.plan.setZoom({ k: 1 });
     shapeOpen = false;
     shapeSel = null;
+    shapeEdit = null;
+    knobDrag = null;
     shapeMsg = null;
     openSel = null;
     openMsg = '';
@@ -1836,7 +2272,9 @@ export function createEditor(root, { actions, model, ui }) {
   // Esc and device back in the shape view, one step each: a drag is undone, a drawing stops, the picked door or window
   // is let go, then the picked wall or corner, then the room view comes back (design 2026-11-05 §7.5, §7.8).
   function shapeBack() {
-    if (dragShape) {
+    if (knobDrag || editPending(shapeEdit)) {
+      cancelEdit();
+    } else if (dragShape) {
       shapeView.plan.cancel();
       dragShape = null;
       rerender();
@@ -1887,9 +2325,15 @@ export function createEditor(root, { actions, model, ui }) {
 
   function onShapeSelect(sel) {
     if (drawing || view !== 'shape' || sameSel(sel, shapeSel)) return;
+    // A push or a cut waiting is not thrown away by a tap elsewhere (design 2026-11-15).
+    if (editPending(shapeEdit) && shapeSel) {
+      sayShape(shapeSel, T.editWaiting);
+      return;
+    }
     shapeSel = sel;
     openSel = null;
     openMsg = '';
+    shapeEdit = null;
     rerender();
   }
 
@@ -1902,7 +2346,7 @@ export function createEditor(root, { actions, model, ui }) {
   }
 
   function onShapeDrag(id, raw, gesture) {
-    if (drawing || view !== 'shape' || !raw) return;
+    if (drawing || view !== 'shape' || !raw || editPending(shapeEdit)) return;
     if (dragShape?.gesture !== gesture) {
       dragShape = null;
       const base = shapeShown();
@@ -1930,7 +2374,213 @@ export function createEditor(root, { actions, model, ui }) {
     rerender();
   }
 
+  // ------------------------------------------------- 壁を押し出す・角を斜めに切る (design 2026-11-15)
+
+  const snap5 = (v) => Math.round(v / 5) * 5 + 0;
+  const lcg = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const editPending = (e) => !!e && (e.kind === 'push' ? !!(e.d1 || e.d2) : e.c1 > 0 && e.c2 > 0);
+
+  // The push or cut of the wall or corner picked, nothing moved yet: the middle third of a wall (all of one under 90 cm).
+  function freshEdit(sel, outline) {
+    const i = sel ? outline.findIndex((c) => c.id === sel.id) : -1;
+    if (i < 0) return null;
+    const seed = 1 + Math.floor(Math.random() * 2147483645);   // the new corners' ids stay the same while it is shown
+    if (sel.kind === 'corner') return { kind: 'cut', id: sel.id, c1: 0, c2: 0, seed };
+    const L = model.wallsOf(outline)[i].length, third = snap5(L / 3);
+    return L < 90 ? { kind: 'push', id: sel.id, from: 0, width: L, d1: 0, d2: 0, len: L, seed }
+      : { kind: 'push', id: sel.id, from: third, width: Math.min(third, L - third), d1: 0, d2: 0, len: L, seed };
+  }
+
+  // The edit follows the pick; one not moved yet follows its wall's length too.
+  function syncEdit(outline) {
+    const sel = drawing ? null : shapeSel;
+    const kind = sel?.kind === 'wall' ? 'push' : sel?.kind === 'corner' ? 'cut' : null;
+    if (!kind) {
+      shapeEdit = null;
+      return;
+    }
+    const e = shapeEdit;
+    if (!e || e.kind !== kind || e.id !== sel.id) {
+      shapeEdit = freshEdit(sel, outline);
+      return;
+    }
+    if (kind === 'push' && !editPending(e)) {
+      const i = outline.findIndex((c) => c.id === e.id);
+      const L = i >= 0 ? model.wallsOf(outline)[i].length : 0;
+      if (Math.abs(L - e.len) > 1e-6) shapeEdit = freshEdit(sel, outline);
+    }
+  }
+
+  // The new outline (or the refusal) of the edit waiting; null while nothing is moved.
+  function editResult() {
+    const e = shapeEdit;
+    if (!editPending(e)) return null;
+    const base = shapeShown();
+    return e.kind === 'push'
+      ? model.pushWall(base, e.id, e, { rand: lcg(e.seed) })
+      : model.cutCorner(base, e.id, e.c1, e.c2, { rand: lcg(e.seed) });
+  }
+
+  // The knobs on the figure and the part of the wall pushed, from the room as it is.
+  function editMarks(outline, e) {
+    const n = outline.length, i = outline.findIndex((c) => c.id === e.id);
+    if (i < 0) return null;
+    const ws = model.wallsOf(outline);
+    const deg = (x, z) => (Math.atan2(z, x) * 180) / Math.PI - 90;   // the knob's arrows point along (x, z)
+    if (e.kind === 'push') {
+      const w = ws[i], ox = 0 - w.nx, oz = 0 - w.nz;
+      const at = (t, d) => ({ x: w.a.x + w.ux * t + ox * d, z: w.a.z + w.uz * t + oz * d });
+      const A = at(e.from, 0), B = at(e.from + e.width, 0), A2 = at(e.from, e.d1), B2 = at(e.from + e.width, e.d2);
+      const off = { x: ox * 26, y: oz * 26 }, rot = deg(ox, oz);
+      return {
+        span: { a: A, b: B },
+        knobs: [
+          { key: 'w1', kind: 'width', ...A, label: '押し出す範囲の始まり' },
+          { key: 'w2', kind: 'width', ...B, label: '押し出す範囲の終わり' },
+          // a little inside the moved part, so the wall's length outside it stays readable
+          { key: 'p', kind: 'push', x: (A2.x + B2.x) / 2, z: (A2.z + B2.z) / 2, off: { x: -ox * 20, y: -oz * 20 }, rot, label: '押し出す（両端そろえて）' },
+          { key: 'e1', kind: 'end', ...A2, off, text: '①', label: '①側だけ押し出す' },
+          { key: 'e2', kind: 'end', ...B2, off, text: '②', label: '②側だけ押し出す' },
+        ],
+      };
+    }
+    const before = ws[(i - 1 + n) % n], after = ws[i], V = outline[i];
+    const mx = (after.ux - before.ux) / 2, mz = (after.uz - before.uz) / 2, ml = Math.hypot(mx, mz) || 1;
+    const c1 = Math.min(e.c1, before.length), c2 = Math.min(e.c2, after.length);
+    const cut = editPending(e);
+    const at = cut ? { x: V.x + (after.ux * c2 - before.ux * c1) / 2, z: V.z + (after.uz * c2 - before.uz * c1) / 2 } : { x: V.x, z: V.z };
+    return {
+      span: null,
+      knobs: [{ key: 'c', kind: 'cut', ...at, off: cut ? null : { x: (mx / ml) * 28, y: (mz / ml) * 28 }, rot: deg(mx, mz), label: '角を斜めに切る' }],
+    };
+  }
+
+  function onKnobStart(key, gesture, start) {
+    if (!shapeEdit || drawing || view !== 'shape') return;
+    knobDrag = { key, gesture, base: { ...shapeEdit }, start, frame: model.outlineBounds(shapeShown()) };
+  }
+
+  // A knob dragged to (x, z): the numbers it stands for, in 5 cm steps.
+  function moveKnob(d, pt) {
+    const e = shapeEdit, b = d.base, outline = shapeShown();
+    if (!e || e.id !== b.id || !pt || !d.start) return;
+    const i = outline.findIndex((c) => c.id === e.id);
+    if (i < 0) return;
+    const ws = model.wallsOf(outline), dx = pt.x - d.start.x, dz = pt.z - d.start.z;
+    const min = model.SHAPE_LIMITS.wallMin;
+    if (e.kind === 'push') {
+      const w = ws[i], L = w.length, along = dx * w.ux + dz * w.uz, out = 0 - (dx * w.nx + dz * w.nz);
+      const end = b.from + b.width;
+      if (d.key === 'w1') {
+        const v = b.from + along;
+        e.from = v < 2.5 ? 0 : Math.max(0, Math.min(snap5(v), end - Math.min(min, end)));
+        e.width = end - e.from;
+      } else if (d.key === 'w2') {
+        const v = end + along;
+        e.width = (v > L - 2.5 ? L : Math.max(b.from + Math.min(min, L - b.from), Math.min(snap5(v), L))) - b.from;
+      } else {
+        const m = snap5(out);
+        if (d.key !== 'e2') e.d1 = b.d1 + m;
+        if (d.key !== 'e1') e.d2 = b.d2 + m;
+      }
+    } else {
+      const n = outline.length, before = ws[(i - 1 + n) % n], after = ws[i];
+      const mx = (after.ux - before.ux) / 2, mz = (after.uz - before.uz) / 2, mm = mx * mx + mz * mz || 1;
+      const m = snap5((dx * mx + dz * mz) / mm);
+      e.c1 = Math.max(0, Math.min(before.length, b.c1 + m));
+      e.c2 = Math.max(0, Math.min(after.length, b.c2 + m));
+    }
+  }
+
+  function onKnob(key, pt, gesture) {
+    if (knobDrag?.gesture !== gesture) return;
+    moveKnob(knobDrag, pt);
+    rerender();
+  }
+
+  function onKnobDrop(key, pt, gesture) {
+    if (knobDrag?.gesture !== gesture) return;
+    if (pt) moveKnob(knobDrag, pt);
+    knobDrag = null;
+    if (shapeMsg && shapeSel && shapeMsg.text === T.editWaiting) shapeMsg = null;
+    rerender();
+  }
+
+  // A number typed in 壁を押し出す or 角を斜めに切る.
+  function commitEditField(key, raw) {
+    const e = shapeEdit;
+    if (!e) return undefined;
+    const v = parseCm(raw);
+    if (!Number.isFinite(v)) return T.numberOnly;
+    const outline = shapeShown(), i = outline.findIndex((c) => c.id === e.id);
+    if (i < 0) return undefined;
+    const ws = model.wallsOf(outline), min = model.SHAPE_LIMITS.wallMin;
+    if (e.kind === 'push') {
+      const L = ws[i].length;
+      if (key === 'from') e.from = Math.max(0, Math.min(v, L - Math.min(min, L)));
+      if (key === 'from' || key === 'width') {
+        const want = key === 'width' ? v : e.width;
+        e.width = Math.max(Math.min(min, L - e.from), Math.min(want, L - e.from));
+      }
+      if (key === 'd1') e.d1 = v;
+      if (key === 'd2') e.d2 = v;
+    } else {
+      const n = outline.length, c = Math.max(0, v);
+      if (key === 'c1') e.c1 = Math.min(c, ws[(i - 1 + n) % n].length);
+      if (key === 'c2') e.c2 = Math.min(c, ws[i].length);
+      // One side typed with the other still 0 cuts both alike (a 45° slant at a right angle).
+      if (key === 'c1' && !e.c2) e.c2 = Math.min(c, ws[i].length);
+      if (key === 'c2' && !e.c1) e.c1 = Math.min(c, ws[(i - 1 + n) % n].length);
+    }
+    if (shapeMsg?.text === T.editWaiting) shapeMsg = null;
+    rerender();
+    // The field is still marked as being typed in during this call; once it is not, show the number as kept.
+    queueMicrotask(rerender);
+    return undefined;
+  }
+
+  // この形にする: the change shown becomes the room's shape (saved as every other edit, furniture moved in if asked).
+  function applyEdit() {
+    const sel = shapeSel, res = editResult();
+    if (!sel || !res || res.same) return;
+    if (res.error) {
+      sayShape(sel, res.error);
+      return;
+    }
+    shapeMsg = null;
+    const err = reshape(res.outline, { say: (text) => sayShape(sel, text) });
+    if (err) {
+      sayShape(sel, err);
+      return;
+    }
+    const refocus = focusInShape() || shapeView.root.contains(doc.activeElement);
+    shapeEdit = null;
+    shapeSel = null;
+    if (refocus) pendingFocus = () => shapeView.plan.root;
+    rerender();
+  }
+
+  // やめる (and Esc): the change goes, the wall or corner stays picked.
+  function cancelEdit() {
+    if (knobDrag) {
+      shapeView.plan.cancel();
+      knobDrag = null;
+    }
+    shapeEdit = freshEdit(shapeSel, shapeShown());
+    shapeMsg = null;
+    rerender();
+  }
+
+  // A push or a cut waiting: other shape edits wait too, and say why (design 2026-11-15).
+  function editBlocks(say) {
+    if (!editPending(shapeEdit)) return false;
+    if (say) say(T.editWaiting);
+    else if (shapeSel) sayShape(shapeSel, T.editWaiting);
+    return true;
+  }
+
   function nudgeCorner([dx, dz], step) {
+    if (editBlocks()) return;
     const sel = shapeSel;
     const shown = shapeShown();
     const i = shown.findIndex((c) => c.id === sel.id);
@@ -1945,6 +2595,7 @@ export function createEditor(root, { actions, model, ui }) {
   function commitWallLength(raw, field) {
     const sel = shapeSel;
     if (sel?.kind !== 'wall') return undefined;
+    if (editPending(shapeEdit)) return T.editWaiting;
     const v = parseCm(raw);
     if (!Number.isFinite(v)) return T.numberOnly;
     if (v === parseCm(field.shown)) return undefined;
@@ -1956,6 +2607,7 @@ export function createEditor(root, { actions, model, ui }) {
   function commitCornerAngle(raw, field) {
     const sel = shapeSel;
     if (sel?.kind !== 'corner') return undefined;
+    if (editPending(shapeEdit)) return T.editWaiting;
     const v = parseCm(raw);
     if (!Number.isFinite(v)) return T.numberOnly;
     if (v === parseCm(field.shown)) return undefined;
@@ -1963,11 +2615,234 @@ export function createEditor(root, { actions, model, ui }) {
     return res.error || reshape(res.outline, { say: (text) => field.setError(text) });
   }
 
+  // ------------------------------------------------------------- 斜めの天井 (design 2026-11-11 §1, §3)
+
+  // The sloped parts of the ceiling for the figure: each slope's floor under its slanted part, its low height and its
+  // wall (only while the figure shows the room's own shape).
+  function slopeShapes(room, outline) {
+    if (!room) return [];
+    const saved = model.roomOutline(room);
+    if (!model.sameShape(saved, outline)) return [];
+    return model.roomSlopes(room).map((v) => ({ wall: v.wall, low: v.low, area: model.slopeArea(saved, v) }));
+  }
+
+  // ------------------------------------------------------------- 下がり天井 (design 2026-11-18)
+
+  // The boxes for the figure (only while it shows the room's own shape).
+  function dropBoxes(room, outline) {
+    if (!room || !model.sameShape(model.roomOutline(room), outline)) return [];
+    return model.roomDrops(room);
+  }
+
+  const dropsOf = (room) => model.normalizeDrops(room?.drops) ?? [];
+
+  function pickDrop(id) {
+    dropSel = dropSel === id ? null : id;
+    shapeView.dropSay('');
+    rerender();
+  }
+
+  // 下がり天井を足す: one in the middle of the room, picked.
+  function addDrop() {
+    const room = S?.room;
+    if (!room || !canEdit()) return;
+    shapeView.dropSay('');
+    const d = model.defaultDrop(room);
+    if (!d) {
+      shapeView.dropSay(T.dropTooLow);
+      return;
+    }
+    // (a second 足す tapped before the first is saved adds a second box, with its own id)
+    let id = d.id;
+    actions.setRoomDrops(room.id, (list) => {
+      if (list.length >= model.DROP_LIMITS.max) return list;
+      id = list.some((x) => x.id === d.id) ? model.newDropId(list) : d.id;
+      return [...list, { ...d, id }];
+    }).then(() => {
+      if (dropsOf(S?.room).some((x) => x.id === id)) dropSel = id;
+      pendingFocus = () => shapeView.dropFieldOf('low')?.input;
+    }, (err) => {
+      if (err?.code === 'invalid') shapeView.dropSay(err.message);
+      else report(err);
+    }).finally(rerender);
+  }
+
+  function removeDrop() {
+    const room = S?.room;
+    if (!room || !dropSel || !canEdit()) return;
+    const id = dropSel;
+    actions.setRoomDrops(room.id, (list) => list.filter((d) => d.id !== id)).then(() => {
+      if (dropSel === id) dropSel = null;
+      pendingFocus = () => doc.querySelector('.ed-shapeview [data-act="add-drop"]');
+    }, (err) => {
+      if (err?.code === 'invalid') shapeView.dropSay(err.message);
+      else report(err);
+    }).finally(rerender);
+  }
+
+  // A field of the picked box: 左の壁から / 奥の壁から move it (its size stays), 横幅 / 奥行き grow it from its left / back
+  // side, 下の高さ its underside.
+  function commitDrop(key, raw, field) {
+    const room = S?.room;
+    const list = dropsOf(room);
+    const d = list.find((x) => x.id === dropSel);
+    if (!room || !d) return undefined;
+    const v = parseCm(raw);
+    if (!Number.isFinite(v)) return T.numberOnly;
+    const b = model.outlineBounds(model.roomOutline(room));
+    const x0 = d.x - d.width / 2, z0 = d.z - d.depth / 2;
+    const next = { ...d };
+    if (key === 'left') next.x = round6(b.x0 + v + d.width / 2);
+    if (key === 'back') next.z = round6(b.z0 + v + d.depth / 2);
+    if (key === 'width') Object.assign(next, { width: v, x: round6(x0 + v / 2) });
+    if (key === 'depth') Object.assign(next, { depth: v, z: round6(z0 + v / 2) });
+    if (key === 'low') next.low = v;
+    if (JSON.stringify(next) === JSON.stringify(d)) return undefined;
+    const problem = model.dropProblem(room, next, { strict: true });
+    if (problem) return problem;
+    // only the field changed is written over the box as saved by then (another field may still be on its way)
+    const patch = Object.fromEntries(['x', 'z', 'width', 'depth', 'low'].filter((k) => next[k] !== d[k]).map((k) => [k, next[k]]));
+    actions.setRoomDrops(room.id, (now) => now.map((x) => (x.id === d.id ? { ...x, ...patch } : x))).catch((err) => {
+      if (err?.code === 'invalid') field.setError(err.message);
+      else report(err);
+    }).finally(rerender);
+    return undefined;
+  }
+
+  // 水平 / 斜め on the picked wall: 斜め starts from defaultSlope.
+  function pickCeiling(kind) {
+    const room = S?.room;
+    const sel = shapeSel;
+    if (!room || sel?.kind !== 'wall' || !canEdit()) return;
+    shapeView.ceilSay('');
+    const slope = kind === 'slope' ? model.defaultSlope(room, sel.id) : null;
+    actions.setRoomSlope(room.id, sel.id, slope).then(() => {
+      if (kind === 'slope') pendingFocus = () => shapeView.lowField.input;
+    }, (err) => {
+      if (err?.code === 'invalid') shapeView.ceilSay(err.message);
+      else report(err);
+    }).finally(rerender);
+  }
+
+  // 角の高さ of the picked corner: lower than the room lowers the ceiling toward it; the room's height or more: flat.
+  function commitCornerHeight(raw, field) {
+    const room = S?.room;
+    const sel = shapeSel;
+    if (!room || sel?.kind !== 'corner' || !canEdit()) return undefined;
+    const v = parseCm(raw);
+    if (!Number.isFinite(v)) return T.numberOnly;
+    const H = Number(room.height);
+    if (v > H) return T.wallHeightOver(model.formatCm(H));
+    if (Math.abs(v - model.cornerTop(room, sel.id)) < 0.05) return undefined;
+    if (v < H) {
+      const problem = model.cornerHeightProblem(room, sel.id, v);
+      if (problem) return problem;
+    }
+    actions.setRoomCornerHeight(room.id, sel.id, v >= H ? null : v).catch((err) => {
+      if (err?.code === 'invalid') field.setError(err.message);
+      else report(err);
+    }).finally(rerender);
+    return undefined;
+  }
+
+  // この壁の高さ of a flat wall: lower than the room slopes the ceiling from it (model.wallHeightSlope).
+  function commitWallHeight(raw, field) {
+    const room = S?.room;
+    const sel = shapeSel;
+    if (!room || sel?.kind !== 'wall' || !canEdit()) return undefined;
+    const v = parseCm(raw);
+    if (!Number.isFinite(v)) return T.numberOnly;
+    const H = Number(room.height);
+    if (v > H) return T.wallHeightOver(model.formatCm(H));
+    const slope = model.wallHeightSlope(room, sel.id, v);
+    if (!slope) return undefined;
+    const problem = model.slopeProblem(room, { wall: sel.id, ...slope });
+    if (problem) return problem;
+    actions.setRoomSlope(room.id, sel.id, slope).then(() => {
+      pendingFocus = () => shapeView.lowField.input;
+    }, (err) => {
+      if (err?.code === 'invalid') field.setError(err.message);
+      else report(err);
+    }).finally(rerender);
+    return undefined;
+  }
+
+  // 壁ぎわの高さ / 斜めの幅 of the picked wall's slope.
+  function commitSlope(key, raw, field) {
+    const room = S?.room;
+    const sel = shapeSel;
+    if (!room || sel?.kind !== 'wall') return undefined;
+    const slope = (model.normalizeSlopes(room.slopes, model.roomOutline(room)) ?? []).find((v) => v.wall === sel.id);
+    if (!slope) return undefined;
+    const v = parseCm(raw);
+    if (!Number.isFinite(v)) return T.numberOnly;
+    if (v === slope[key]) return undefined;
+    const next = { low: slope.low, run: slope.run, [key]: v };
+    const problem = model.slopeProblem(room, { wall: sel.id, ...next });
+    if (problem) return problem;
+    actions.setRoomSlope(room.id, sel.id, next).catch((err) => {
+      if (err?.code === 'invalid') field.setError(err.message);
+      else report(err);
+    }).finally(rerender);
+    return undefined;
+  }
+
+  // 天井の形: 屋根裏（片側が斜め）, 屋根裏（両側が斜め） or 天井を水平に, over the room as it is. Slopes the room has
+  // that it would change are asked about first (as a shape template asks); the same ceiling again says so.
+  let ceilAsking = false;
+  async function applyCeilingTemplate(kind) {
+    let room = S?.room;
+    if (!room || !canEdit() || ceilAsking) return;
+    shapeView.ceilTplSay('');
+    const make = (r) => (kind === 'flat' ? { slopes: [] } : model.atticSlopes(r, kind));
+    const now = (r) => model.normalizeSlopes(r.slopes, model.roomOutline(r)) ?? [];
+    let res = make(room);
+    if (res.error) {
+      shapeView.ceilTplSay(res.error);
+      return;
+    }
+    const same = (r, list) => JSON.stringify(now(r)) === JSON.stringify(model.normalizeSlopes(list, model.roomOutline(r)) ?? []);
+    // 天井を水平に also puts every lowered corner back up (design 2026-11-20)
+    const corners = (r) => (kind === 'flat' ? model.normalizeCornerHeights(r.cornerHeights, model.roomOutline(r)) ?? [] : []);
+    if (same(room, res.slopes) && !corners(room).length) {
+      shapeView.ceilTplSay(T.ceilingSame);
+      return;
+    }
+    if (now(room).length || corners(room).length) {
+      const ask = kind === 'flat'
+        ? { title: T.ceilingFlatTitle, body: T.ceilingReplaceBody, confirmLabel: T.ceilingFlatOk }
+        : { title: T.ceilingReplaceTitle({ one: T.atticOne, two: T.atticTwo }[kind] ?? ''), body: T.ceilingReplaceBody, confirmLabel: T.replaceOk };
+      ceilAsking = true;
+      let ok = false;
+      try {
+        ok = await ui.confirm(ask);
+      } finally {
+        ceilAsking = false;
+      }
+      if (!ok || S?.room?.id !== room.id || !canEdit()) return;
+      room = S.room;
+      res = make(room);
+      if (res.error) {
+        shapeView.ceilTplSay(res.error);
+        return;
+      }
+      if (same(room, res.slopes) && !corners(room).length) return;
+    }
+    // the pieces that would hit the new ceiling are told by the save itself; that message is not covered over
+    const hits = model.ceilingHits({ ...room, slopes: res.slopes, ...(kind === 'flat' ? { cornerHeights: [] } : {}) }, S.furniture).length;
+    // the corners first, so that the slopes' save does not tell of pieces only the lowered corners hit
+    const level = corners(room).length ? actions.setRoomCornerHeight(room.id, null, null) : Promise.resolve();
+    level.then(() => actions.setRoomSlopes(room.id, res.slopes)).then(() => { if (!hits) toast(T.ceilingSaved); }, (err) => {
+      if (err?.code === 'invalid') shapeView.ceilTplSay(err.message);
+      else report(err);
+    }).finally(rerender);
+  }
+
   // 角を足す: a corner in the middle of the picked wall, picked and focused. Where a door or a window stands in the
   // middle, the corner goes beside it (model.cornerSpot), so nothing has to move.
   function addShapeCorner() {
     const sel = shapeSel;
-    if (sel?.kind !== 'wall' || drawing) return;
+    if (sel?.kind !== 'wall' || drawing || editBlocks()) return;
     const shown = shapeShown();
     const wall = model.wallsOf(shown).find((w) => w.id === sel.id);
     const at = wall ? model.cornerSpot(shapeOpenings(shown), wall) : null;
@@ -1996,7 +2871,7 @@ export function createEditor(root, { actions, model, ui }) {
   // says why it cannot.
   function removeShapeCorner() {
     const sel = shapeSel;
-    if (sel?.kind !== 'corner' || drawing) return;
+    if (sel?.kind !== 'corner' || drawing || editBlocks()) return;
     const res = model.removeCorner(shapeShown(), sel.id);
     if (res.error) {
       sayShape(sel, res.error);
@@ -2095,6 +2970,73 @@ export function createEditor(root, { actions, model, ui }) {
     return undefined;
   }
 
+  // ← → ↑ ↓ of the picked door or window (design 2026-11-18 §2): each press moves it 1 cm as far as it goes (shown at
+  // once, model.slidOpening), and 700 ms after the last the move is saved as one change. False when it goes no further.
+  let openSteps = null; // { roomId, id, to, timer } while they wait
+  function stepOpening(key, delta) {
+    const room = S?.room, id = openSel;
+    if (!room || !id || !canEdit() || shapeSaves > 0) return false;
+    if (openSteps && (openSteps.id !== id || openSteps.roomId !== room.id)) flushOpening();
+    const now = model.storedOpenings(room).find((o) => o.id === id); // (where it is shown, steps included)
+    if (!now) return false;
+    const from = { offset: Math.round(now.offset), sill: Math.round(now.sill) };
+    const to = { ...from, [key]: from[key] + delta };
+    let shown = null;
+    try {
+      shown = actions.previewOpening(room.id, id, to);
+    } catch (err) {
+      openingFailed(err);
+      return false;
+    }
+    if (!shown || (shown.offset === from.offset && shown.sill === from.sill)) {
+      openMsg = T.openingStop;
+      rerender();
+      return false;
+    }
+    if (openMsg) openMsg = '';
+    clearTimeout(openSteps?.timer);
+    openSteps = { roomId: room.id, id, to: { offset: shown.offset, sill: shown.sill }, timer: setTimeout(flushOpening, SIZE_SAVE_MS) };
+    return true;
+  }
+
+  function flushOpening() {
+    const st = openSteps;
+    if (!st) return null;
+    openSteps = null;
+    clearTimeout(st.timer);
+    const drop = () => {
+      // (only the steps' own preview: a grab in 3D started meanwhile keeps its own)
+      try { actions.previewOpening(st.roomId, st.id, null, st.to); } catch { /* nothing shown */ }
+    };
+    return shapesSettled().then(() => actions.updateOpening(st.roomId, st.id, st.to))
+      .catch(openingFailed).finally(() => {
+        if (!openSteps || openSteps.id !== st.id) drop();
+        rerender();
+      });
+  }
+
+  // A door or window tapped in the 3D view (design 2026-11-18 §2): the shape view opens on its wall with its fields.
+  function pickOpening(id) {
+    if (!S || S.mode !== 'edit' || !S.room || !canEdit()) return;
+    const o = model.placedOpenings(S.room).find((x) => x.id === id);
+    if (!o) return;
+    if (openSteps && openSteps.id !== id) flushOpening();
+    if (S.selection.furnitureId) {
+      if (sizeSteps) flushSize();
+      actions.selectFurniture(null);
+    }
+    part = 'room'; // doors and windows are room work (design 2026-11-19)
+    shapeOpen = true;
+    shapeRoomId = S.room.id;
+    shapeSel = { kind: 'wall', id: o.wall };
+    shapeMsg = null;
+    openSel = id;
+    openMsg = '';
+    drawing = null;
+    pendingReveal = () => shapeView.openEditEl;
+    rerender();
+  }
+
   // 開く向き and 吊元 of the picked door.
   function setOpening(patch) {
     const room = S?.room, id = openSel;
@@ -2130,6 +3072,7 @@ export function createEditor(root, { actions, model, ui }) {
     const t = model.TEMPLATES.find((x) => x.kind === kind);
     if (!t || !S?.room || drawing || tplAsking) return;
     shapeView.tplSay('');
+    if (editBlocks((text) => shapeView.tplSay(text))) return;
     const make = () => model.templateOutline(kind, model.outlineBounds(shapeShown()));
     let res = make();
     if (res.error) {
@@ -2162,7 +3105,7 @@ export function createEditor(root, { actions, model, ui }) {
   // The figure is fixed on the bounds grown by max(100 cm, 25 %) each side while drawing; nothing is saved until the
   // drawing is closed.
   function startDrawing() {
-    if (drawing || !shapeOpen) return;
+    if (drawing || !shapeOpen || editBlocks()) return;
     const b = model.outlineBounds(shapeShown());
     const mx = Math.max(100, (b.x1 - b.x0) * 0.25), mz = Math.max(100, (b.z1 - b.z0) * 0.25);
     drawing = { points: [], hover: null, frame: { x0: b.x0 - mx, x1: b.x1 + mx, z0: b.z0 - mz, z1: b.z1 + mz }, msg: '', closing: false };
@@ -2300,6 +3243,276 @@ export function createEditor(root, { actions, model, ui }) {
     rerender();
   }
 
+  // ------------------------------------------------------------- the room's handles in 3D (design 2026-11-11 §1B)
+
+  // The scene shows the room's handles while the room (or 部屋の形) is on screen and no piece is picked, nothing is
+  // being drawn, and the room may be changed.
+  const handlesOn = () => editing && part === 'room' && (view === 'room' || view === 'shape') && !drawing && !!S?.room && canEdit();
+  // 家具 or 部屋 (design 2026-11-19): kept for the next visit; the page is told, so the 3D view fades the pieces and stops
+  // picking them while the room is edited.
+  function setPart(next) {
+    if (next !== 'room' && next !== 'furniture') return;
+    if (next === part) return;
+    part = next;
+    try { win.localStorage.setItem(PART_KEY, part); } catch { /* blocked storage: a convenience only */ }
+    if (part === 'furniture' && view === 'shape') closeShape();
+    rerender();
+  }
+  // What the 3D view is told: the room part while 編集モード shows the room or its shape with no piece picked.
+  const partNow = () => (editing && part === 'room' && (view === 'room' || view === 'shape') ? 'room' : 'furniture');
+  function syncPart() {
+    const p = partNow();
+    if (p === partSent) return;
+    partSent = p;
+    try { onPart?.(p); } catch (err) { console.error('[editor] onPart', err); }
+  }
+
+  function syncHandles() {
+    syncPart();
+    const on = handlesOn();
+    if (on === handlesSent) return;
+    handlesSent = on;
+    if (!on) sceneDrag = null;
+    try { onHandles?.(on); } catch (err) { console.error('[editor] onHandles', err); }
+  }
+
+  // 辺の数字 (design 2026-11-20): an edge of the room tapped in 3D gets a number field where it was tapped: a wall's
+  // foot or top its length (as the 長さ field: the corner at its end moves), a corner's upright its height (as 角の高さ).
+  // Enter (or the field left) saves; Esc drops it; an error stays under it.
+  let edgeEdit = null; // { kind, id, box, input, err, opened }
+  function closeEdgeEdit() {
+    const e = edgeEdit;
+    edgeEdit = null;
+    e?.box.remove();
+  }
+  function sceneEdgeTap({ kind, id, value, cx, cy } = {}) {
+    const room = S?.room;
+    closeEdgeEdit();
+    if (!room || !canEdit() || !handlesOn() || (kind !== 'wall' && kind !== 'corner')) return;
+    const outline = model.roomOutline(room);
+    const k = outline.findIndex((c) => c.id === id);
+    if (k < 0) return;
+    const name = kind === 'wall' ? `壁${k + 1}の長さ（cm）` : `角${k + 1}の高さ（cm）`;
+    const input = h('input', { type: 'text', inputmode: 'decimal', enterkeyhint: 'done', autocomplete: 'off', 'aria-label': name });
+    const err = h('p', { class: 'ed-plan-lenerr', role: 'alert', hidden: true });
+    const box = h('form', { class: 'ed-plan-lenedit ed-edge-edit', 'data-edge': `${kind}:${id}` },
+      h('span', { class: 'ed-edge-name', text: kind === 'wall' ? `壁${k + 1}` : `角${k + 1}の高さ` }), input, h('span', { text: 'cm' }), err);
+    input.value = String(Math.round(value * 10) / 10);
+    const vw = win.innerWidth || 400;
+    box.style.left = `${Math.min(Math.max(cx, 110), vw - 110)}px`;
+    box.style.top = `${Math.max(cy - 44, 40)}px`;
+    doc.body.append(box);
+    const e = { kind, id, box, input, err, opened: Date.now() };
+    edgeEdit = e;
+    const fail = (text) => {
+      err.textContent = text;
+      show(err, true);
+      input.select();
+    };
+    const save = () => {
+      if (edgeEdit !== e) return;
+      const now = S?.room;
+      if (!now) return closeEdgeEdit();
+      const v = parseCm(input.value);
+      if (!Number.isFinite(v)) return fail(T.numberOnly);
+      if (kind === 'wall') {
+        const w = model.wallsOf(model.roomOutline(now)).find((q) => q.id === id);
+        if (!w || Math.abs(v - w.length) < 0.05) return closeEdgeEdit();
+        const res = model.setWallLength(shapeShown(), id, v);
+        const text = res.error || reshape(res.outline, { say: (t) => toast(t, 'error') });
+        if (text) return fail(text);
+      } else {
+        const H = Number(now.height);
+        if (v > H) return fail(T.wallHeightOver(model.formatCm(H)));
+        if (Math.abs(v - model.cornerTop(now, id)) < 0.05) return closeEdgeEdit();
+        if (v < H) {
+          const problem = model.cornerHeightProblem(now, id, v);
+          if (problem) return fail(problem);
+        }
+        run(actions.setRoomCornerHeight(now.id, id, v >= H ? null : v)).finally(rerender);
+      }
+      closeEdgeEdit();
+    };
+    box.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      save();
+    });
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeEdgeEdit();
+      }
+    });
+    input.addEventListener('blur', (ev) => {
+      if (edgeEdit !== e) return;
+      // a tap's own after-events just after the field opened do not close it
+      if (!ev.relatedTarget && Date.now() - e.opened < 400) {
+        input.focus({ preventScroll: true });
+        return;
+      }
+      if (err.hidden) save();
+      else closeEdgeEdit();
+    });
+    input.focus({ preventScroll: true });
+    input.select();
+  }
+
+  // A handle dragged in 3D: start, move (→ { text, error, room }: the readout, a refusal, the room it would make), end
+  // (saved as the figure's edits are: a shape through reshape, which asks first when pieces must move; 天井の高さ as
+  // its field; a slope through setRoomSlope), cancel. A shape drag shows in the figure while 部屋の形 is open. Heights
+  // stay in their range as they are dragged (the readout says the value they stop at).
+  function sceneEdit(change) {
+    const room = S?.room;
+    if (!change || !room || !handlesOn()) {
+      sceneDrag = null;
+      return null;
+    }
+    // a push or a cut waiting (design 2026-11-15) holds the room's shape and ceiling: said, nothing saved
+    if (editPending(shapeEdit)) {
+      sceneDrag = null;
+      if (change.phase === 'end') toast(T.editWaiting, 'error');
+      return change.phase === 'move' ? { text: '', error: T.editWaiting, room: null } : null;
+    }
+    if (sceneDrag && sceneDrag.roomId !== room.id) {
+      // the room changed under the drag: dropped, nothing saved into another room
+      sceneDrag = null;
+      return change.phase === 'move' ? { text: '', error: T.generic, room: null } : null;
+    }
+    if (change.phase === 'start' || !sceneDrag) {
+      const base = shapeShown();
+      sceneDrag = { roomId: room.id, room, base, frame: model.outlineBounds(base), shape: null };
+      if (change.phase === 'start') return null;
+    }
+    const d = sceneDrag;
+    if (change.phase === 'cancel') {
+      sceneDrag = null;
+      if (d.shape) rerender();
+      return null;
+    }
+    const res = sceneChange(d, change);
+    if (change.phase === 'move') {
+      if (res.outline && view === 'shape') {
+        d.shape = res.outline;
+        rerender();
+      }
+      return { text: res.text ?? '', error: res.error ?? null, room: res.room ?? null };
+    }
+    sceneDrag = null;
+    if (res.error) toast(res.error, 'error');
+    else res.save?.();
+    rerender();
+    return { text: res.text ?? '', error: res.error ?? null };
+  }
+
+  function sceneChange(d, c) {
+    const room = d.room;
+    const fmt = model.formatCm;
+    if (c.kind === 'corner' || c.kind === 'wall') {
+      let next;
+      let text;
+      if (c.kind === 'corner') {
+        const x = Number(c.x), z = Number(c.z);
+        if (!Number.isFinite(x) || !Number.isFinite(z) || !d.base.some((p) => p.id === c.id)) return { error: T.generic };
+        next = draggedOutline(d.base, c.id, { x, z });
+      } else {
+        const off = Math.round(Number(c.offset));
+        if (!Number.isFinite(off) || !d.base.some((p) => p.id === c.id)) return { error: T.generic };
+        next = model.moveWall(d.base, c.id, off);
+        text = off ? `${off > 0 ? '内側へ' : '外側へ'}${fmt(Math.abs(off))}cm` : '';
+      }
+      const outline = next.map((p) => ({ id: p.id, x: round6(p.x), z: round6(p.z) }));
+      const walls = model.wallsOf(outline);
+      const n = outline.length;
+      const i = outline.findIndex((p) => p.id === c.id);
+      const shown = c.kind === 'corner' ? [walls[(i - 1 + n) % n], walls[i]] : [walls[i]];
+      const lengths = shown.map((w) => `壁${w.index + 1} ${fmt(Math.round(w.length * 10) / 10)}cm`).join(' · ');
+      text = text ? `${text} · ${lengths}` : lengths;
+      const error = model.editProblem(outline) ?? null;
+      const slopes = Array.isArray(room.slopes) ? model.slopesAfterReshape(room, outline) : room.slopes;
+      return {
+        text, error, outline, room: { ...room, outline, slopes, drops: model.dropsAfterReshape(room, outline) },
+        save: () => {
+          shapeMsg = null;
+          const err = reshape(outline, { say: (t) => toast(t, 'error') });
+          if (err) toast(err, 'error');
+        },
+      };
+    }
+    const outline = model.roomOutline(room);
+    const slopes = model.normalizeSlopes(room.slopes, outline) ?? [];
+    const H = Number(room.height);
+    // a value within half a cm of where it was is where it was (a grab let go without a move saves nothing)
+    const near = (value, was) => (Math.abs(value - was) < 0.5 ? was : Math.round(value));
+    if (c.kind === 'height') {
+      const lo = Math.max(L.roomHeightMin, model.slopeHeightMin(slopes), model.dropHeightMin(dropsOf(room)),
+        model.cornerHeightMin(model.normalizeCornerHeights(room.cornerHeights, outline)));
+      const v = Math.min(L.roomHeightMax, Math.max(lo, near(Number(c.value), H)));
+      if (!Number.isFinite(v)) return { error: T.generic };
+      return {
+        text: `天井の高さ ${fmt(v)}cm`, room: { ...room, height: v },
+        save: () => {
+          if (v === H) return;
+          const err = commitRoom({ height: v });
+          if (err) toast(err, 'error');
+        },
+      };
+    }
+    // 角の高さ in 3D (design 2026-11-20): a corner's top dragged up or down; up to the room's height: as high as it
+    if (c.kind === 'top') {
+      const lim = model.SLOPE_LIMITS;
+      const was = model.cornerTop(room, c.id);
+      // as high as the room (flat) or at most floor(H − 1), as cornerHeightProblem keeps it
+      const raw = Math.max(lim.lowMin, near(Number(c.value), was));
+      const v = raw >= H ? H : Math.min(Math.max(lim.lowMin, Math.floor(H - 1)), raw);
+      if (!Number.isFinite(v)) return { error: T.generic };
+      const others = (model.normalizeCornerHeights(room.cornerHeights, outline) ?? []).filter((x) => x.corner !== c.id);
+      const next = { ...room, cornerHeights: v >= H ? others : [...others, { corner: c.id, height: v }] };
+      return {
+        text: `${T.cornerHeight} ${fmt(v)}cm`, room: next,
+        save: () => {
+          if (Math.abs(v - was) < 0.05) return;
+          run(actions.setRoomCornerHeight(room.id, c.id, v >= H ? null : v)).finally(rerender);
+        },
+      };
+    }
+    // この壁の高さ in 3D (design 2026-11-19): a flat wall's top dragged down slopes the ceiling from it, across the room
+    if (c.kind === 'low' && !slopes.some((x) => x.wall === c.id)) {
+      const lim = model.SLOPE_LIMITS;
+      const raw = Math.max(lim.lowMin, near(Number(c.value), H));
+      const v = raw >= H ? H : Math.min(Math.max(lim.lowMin, Math.floor(H - 1)), raw);
+      if (!Number.isFinite(v)) return { error: T.generic };
+      const slope = model.wallHeightSlope(room, c.id, v);
+      const next = slope ? { ...room, slopes: [...slopes, { wall: c.id, ...slope }] } : room;
+      return {
+        text: `${T.wallHeight} ${fmt(v)}cm${slope ? ` · 角度 約${model.slopeAngle(next, { wall: c.id, ...slope })}°` : ''}`, room: next,
+        save: () => {
+          if (!slope) return;
+          run(actions.setRoomSlope(room.id, c.id, slope)).finally(rerender);
+        },
+      };
+    }
+    const s = slopes.find((x) => x.wall === c.id);
+    if (!s || (c.kind !== 'low' && c.kind !== 'run')) return { error: T.generic };
+    const lim = model.SLOPE_LIMITS;
+    const raw = near(Number(c.value), s[c.kind]);
+    if (!Number.isFinite(raw)) return { error: T.generic };
+    // 斜めの幅 dragged stops at the far side of the room, as its handle does (a wider one typed stays while not moved)
+    const reach = Math.max(lim.runMin, Math.floor(model.wallReach(outline, c.id)));
+    const v = c.kind === 'low' ? Math.min(Math.max(lim.lowMin, Math.floor(H - 1)), Math.max(lim.lowMin, raw))
+      : raw === s.run ? s.run : Math.min(lim.runMax, reach, Math.max(lim.runMin, raw));
+    const slope = { ...s, [c.kind]: v };
+    const next = { ...room, slopes: slopes.map((x) => (x.wall === c.id ? slope : x)) };
+    const angle = model.slopeAngle(next, slope);
+    return {
+      text: `${c.kind === 'low' ? T.slopeLow : T.slopeRun} ${fmt(v)}cm · 角度 約${angle}°`, room: next,
+      save: () => {
+        if (slope.low === s.low && slope.run === s.run) return;
+        run(actions.setRoomSlope(room.id, c.id, { low: slope.low, run: slope.run })).finally(rerender);
+      },
+    };
+  }
+
   // ------------------------------------------------------------------- saving a shape (design 2026-11-05 §7.6)
 
   // Every edit of the shape ends here: checked at once (the first problem is returned and nothing is sent), then saved
@@ -2329,28 +3542,35 @@ export function createEditor(root, { actions, model, ui }) {
     let ok = false;
     try {
       if (gen !== shapeGen || S?.room?.id !== roomId) return;
-      const { moves, stuck } = model.reshapeRoom(S.room, outline, S.furniture);
+      const { moves, stuck, room: after } = model.reshapeRoom(S.room, outline, S.furniture);
       if (stuck) {
         dropShapes();
         say?.(shapeTooSmall(stuck));
         return;
       }
       const moving = moves.filter(({ f, x, z }) => x !== f.x || z !== f.z);
-      // Doors and windows the new walls have no place for are gone (design 2026-11-12 §3): asked first, as the moves are.
+      // Doors and windows the new walls have no place for are gone (design 2026-11-12 §3), and sloped ceilings the shape
+      // takes away (their wall gone, or its line now through the room): asked first, as the moves are.
       const lost = model.reshapeOpenings(S.room, outline).removed;
-      if (moving.length || lost.length) {
+      const kept = new Set((after?.slopes ?? []).map((v) => v.wall));
+      const lostWallSlopes = (model.normalizeSlopes(S.room.slopes, model.roomOutline(S.room)) ?? []).filter((v) => !kept.has(v.wall)).length;
+      const keptDrops = new Set((model.dropsAfterReshape(S.room, outline) ?? []).map((d) => d.id));
+      const lostDrops = dropsOf(S.room).filter((d) => !keptDrops.has(d.id)).length;
+      // lowered corners the shape dents in or takes away go back up with the slopes' words
+      const keptCorners = new Set((after?.cornerHeights ?? []).map((v) => v.corner));
+      const lostSlopes = lostWallSlopes + (model.normalizeCornerHeights(S.room.cornerHeights, model.roomOutline(S.room)) ?? [])
+        .filter((v) => !keptCorners.has(v.corner)).length;
+      if (moving.length || lost.length || lostSlopes || lostDrops) {
         const before = outlineKey(model.roomOutline(S.room));
         const names = moving.slice(0, 3).map(({ f }) => `「${nameOf(f)}」`).join('');
         const kinds = lost.slice(0, 3).map((o) => `「${model.OPENING_KINDS[o.kind].label}」`).join('');
         const body = [
           moving.length ? `${names}${moving.length > 3 ? `など${moving.length}個の家具` : ''}が新しい壁からはみ出すため、部屋の内側へ動かします。` : '',
           lost.length ? `${kinds}${lost.length > 3 ? `など${lost.length}個のドア・窓` : ''}が新しい壁に入らないため、なくなります。` : '',
+          lostSlopes ? T.slopesLost(lostSlopes) : '',
+          lostDrops ? T.dropsLost(lostDrops) : '',
         ].filter(Boolean).join('');
-        const yes = await ui.confirm({
-          title: T.reshapeTitle,
-          body,
-          confirmLabel: T.reshapeOk,
-        });
+        const yes = await ui.confirm({ title: T.reshapeTitle, body, confirmLabel: T.reshapeOk });
         if (gen !== shapeGen) return;
         // やめる, or the room changed while the question was open: nothing is saved, the figure goes back.
         if (!yes || S?.room?.id !== roomId || outlineKey(model.roomOutline(S.room)) !== before) {
@@ -2391,6 +3611,8 @@ export function createEditor(root, { actions, model, ui }) {
     shapeMsg = null;
     openSel = null;
     openMsg = '';
+    shapeEdit = null;
+    knobDrag = null;
     if (dragShape) {
       shapeView.plan.cancel();
       dragShape = null;
@@ -2987,6 +4209,9 @@ export function createEditor(root, { actions, model, ui }) {
     // (a 片引き戸's leaf runs along the wall: design 2026-11-15 §2)
     const swingText = h('span', { text: T.inSwing });
     const swingNote = h('p', { class: 'ed-warn', 'data-note': 'swing', hidden: true }, ic('alert', 16), swingText);
+    // Under a sloped ceiling: its top above the ceiling over it (told, never refused: design 2026-11-11 §1).
+    const slopeText = h('span');
+    const slopeNote = h('p', { class: 'ed-warn', 'data-note': 'slope', hidden: true }, ic('alert', 16), slopeText);
     // On the floor, on the top of another piece of the room or in one of its compartments.
     const placeSel = createSelect({ label: T.place, onChange: (v) => placeOn(v) });
     placeSel.root.classList.add('ed-place');
@@ -3044,7 +4269,7 @@ export function createEditor(root, { actions, model, ui }) {
     const basics = h('section', { class: 'ed-sec ed-basics' },
       nameField.root,
       h('div', { class: 'ed-group' }, posTitle,
-        h('div', { class: 'ed-grid2' }, leftField.root, backField.root, yField.root), posNote, gapsNote, overlapNote, swingNote, placeSel.root),
+        h('div', { class: 'ed-grid2' }, leftField.root, backField.root, yField.root), posNote, gapsNote, overlapNote, swingNote, slopeNote, placeSel.root),
       rotation, color);
 
     // この中の箱 (design 2026-11-05 §7.9): what rests on this piece's top, then in each of its compartments in order; a
@@ -3230,6 +4455,14 @@ export function createEditor(root, { actions, model, ui }) {
           const blocked = model.swingBlocked(f, state.room, byId());
           show(swingNote, !!blocked);
           if (blocked) setText(swingText, blocked.kind === 'singleSlide' ? T.inSlide : T.inSwing);
+          const hit = !!state.room && model.shapedCeiling(state.room) && model.hitsCeiling(f, state.room, byId());
+          show(slopeNote, hit);
+          if (hit) {
+            // (the sloped ceiling's words when it is in the way without the 下がり天井 boxes too)
+            const bySlope = (model.roomSlopes(state.room).length > 0 || model.roomCornerPlanes(state.room).length > 0)
+              && model.hitsCeiling(f, { ...state.room, drops: [] }, byId());
+            setText(slopeText, `${bySlope ? '斜めの天井' : '下がり天井'}にぶつかっています（ここの天井の高さは${model.formatCm(Math.round(model.ceilingOver(state.room, f) * 10) / 10)}cm）。`);
+          }
           const support = model.supportOf(f, byId());
           const home = model.cellOf(f, byId());
           // 床からの高さ for a wall piece and for any piece resting on nothing above the floor. A wall piece goes onto
@@ -4437,6 +5670,7 @@ export function createEditor(root, { actions, model, ui }) {
       if (preset === 'bins') return T.binsNote;
       if (preset === 'slidefront') return look ? '' : T.slideOffNote;
       if (pre.foldDoors === true) return model.foldRule(f) ? '' : T.foldOffNote;
+      if (preset === 'corner') return look ? '' : T.cornerOffNote;
       const lids = model.lidBedLayout(f);
       if (!lids || !(lids.lids.length || lids.closed.length)) return '';
       // every ふた shut: one of the top row has no room behind the drawers; one below the top row (data from another
@@ -4870,6 +6104,14 @@ export function createEditor(root, { actions, model, ui }) {
   function onKeyDown(e) {
     if (!onBody(e.target)) keyFocus = e.target?.closest?.('.panel') ? e.target : null;
     if (destroyed || !editing || !S || S.mode !== 'edit') return;
+    // 戻す Ctrl+Z (⌘Z), やり直す Ctrl+Shift+Z or Ctrl+Y, where the room is edited (not while typing in a field)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.defaultPrevented && !isComposing(e) && (view === 'shape' || part === 'room')
+      && !isTypingTarget(e.target) && !modalOpen() && !flowOpen && ['z', 'y'].includes(String(e.key).toLowerCase())) {
+      e.preventDefault();
+      const key = String(e.key).toLowerCase();
+      if (!e.repeat && (key === 'z' || key === 'y')) (view === 'shape' ? shapeView.undoBar : roomView.undoBar).step(key === 'z' && !e.shiftKey);
+      return;
+    }
     if (e.defaultPrevented || isComposing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (isTypingTarget(e.target) || modalOpen() || flowOpen || !canEdit()) return;
     // The shape view's keys come first: no piece is selected there, and its figure lies inside the panel.
@@ -4917,8 +6159,11 @@ export function createEditor(root, { actions, model, ui }) {
   function render(state) {
     if (destroyed || !state) return;
     S = state;
+    // the 3D edge's number goes with the room part (edit mode left, 家具, another room)
+    if (edgeEdit && (state.mode !== 'edit' || part !== 'room' || !state.room || state.selection.furnitureId)) queueMicrotask(closeEdgeEdit);
     // steps of a piece that is no longer the one picked in the edit mode are saved now
     if (sizeSteps && (state.mode !== 'edit' || state.selection.furnitureId !== sizeSteps.fid)) queueMicrotask(flushSize);
+    if (openSteps && (state.mode !== 'edit' || !shapeOpen || openSel !== openSteps.id)) queueMicrotask(flushOpening);
     catalog.update(state); // closes it when the editor goes away (view mode, a read-only room)
     settleBigToast();
     if (state.mode !== 'edit') {
@@ -4929,6 +6174,7 @@ export function createEditor(root, { actions, model, ui }) {
         leaveShape();
         syncBack();
       }
+      syncHandles();
       return;
     }
     editing = true;
@@ -4937,7 +6183,10 @@ export function createEditor(root, { actions, model, ui }) {
     // drops the draft, design 2026-11-05 §7.8).
     let next = 'message';
     if (state.ready && state.room && canEdit()) {
-      if (state.selection.furnitureId) next = 'furniture';
+      if (state.selection.furnitureId) {
+        next = 'furniture';
+        part = 'furniture'; // a piece picked (a list row, a search, ← from a box) is furniture work
+      }
       else next = shapeOpen && state.room.id === shapeRoomId ? 'shape' : 'room';
     }
     if (shapeOpen && next !== 'shape') leaveShape();
@@ -4976,6 +6225,10 @@ export function createEditor(root, { actions, model, ui }) {
       if (target?.isConnected && !target.closest('[hidden]')) inSight(target);
     }
     syncBack();
+    syncHandles();
+    // the door or window picked here is marked in the 3D view, and can be grabbed there (design 2026-11-18 §2)
+    const mark = state.mode === 'edit' && view === 'shape' && openSel ? openSel : null;
+    if (mark !== (state.openingPick ?? null)) queueMicrotask(() => { if (!destroyed) actions.markOpening(mark); });
   }
 
   ui.setEditorBack?.(editorBack);
@@ -4988,13 +6241,23 @@ export function createEditor(root, { actions, model, ui }) {
       win.removeEventListener('pointerdown', onPointerDown, true);
       ui.setEditorBack?.(null);
       shapeView.plan.destroy();
+      closeEdgeEdit();
       shell.remove();
     },
     // Not part of the SPEC contract: for tests and the debug hook. openCatalog() without a section opens the catalog
     // where it was left last time (localStorage). debugPlanPoint(x, z): where a room point is in the open shape view's
     // figure (client px), null elsewhere.
-    debugInfo: () => ({ view, furnitureId: furnView.fid, editing, catalog: catalog.isOpen() }),
+    debugInfo: () => ({ view, part, furnitureId: furnView.fid, editing, catalog: catalog.isOpen(), handles: handlesSent === true }),
+    setPart,
+    sceneEdit,
+    sceneEdgeTap,
     openCatalog: (category) => catalog.open(category),
+    pickOpening,
+    // the −/+ and arrow steps still waiting, saved now (a grab in 3D starts: main.js sceneCallbacks.onGrabStart)
+    flushSteps() {
+      flushSize();
+      flushOpening();
+    },
     debugPlanPoint: (x, z) => (view === 'shape' ? shapeView.plan.toScreen(x, z) : null),
   };
 }

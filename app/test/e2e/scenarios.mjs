@@ -1688,6 +1688,7 @@ async function scenario12(launch) {
   must(await until(page, () => window.__shimai.editor.debugInfo().view === 'room'), 'the editor did not go back to the room');
   await page.locator('.ed-roomview .ed-title-overlay').selectOption('room-bed'); // the room title's own menu
   must(await until(page, () => window.__shimai.getState().roomId === 'room-bed'), 'the room menu did not switch to the 寝室');
+  await press(page, false, page.locator('.ed-roomview [data-act="edit-part"] [data-value="room"]'), 'the 部屋 switch');
   await press(page, false, page.locator('.ed-roomview [data-act="delete-room"]'), 'この部屋を削除');
   dlg = await dialogInfo(page);
   check('deleting the 寝室 says its shelf and book go with it', dlg?.title === '「寝室」を削除しますか？'
@@ -2087,6 +2088,7 @@ async function scenario14(launch) {
   await editMode(pc);
   await sceneIdle(pc);
   check('the room view reads 長方形 · 横幅360cm・奥行き270cm', await shapeLine(pc) === '長方形 · 横幅360cm・奥行き270cm', await shapeLine(pc));
+  await press(pc, false, pc.locator('.ed-roomview [data-act="edit-part"] [data-value="room"]'), 'the 部屋 switch');
   await press(pc, false, pc.locator('.ed-roomview [data-act="edit-shape"]'), '形を直す');
   must(await viewIs(pc, 'shape'), '形を直す did not open the shape view');
   await press(pc, false, pc.locator('.ed-shapeview [data-template="l"]'), 'the L字 template');
@@ -2129,6 +2131,7 @@ async function scenario14(launch) {
   check('…the room view reads 角が6つの形 · 全体 横幅360cm・奥行き270cm', await until(pc, () =>
     document.querySelector('.ed-roomview .ed-shape-line')?.textContent === '角が6つの形 · 全体 横幅360cm・奥行き270cm'), await shapeLine(pc));
 
+  await press(pc, false, pc.locator('.ed-roomview [data-act="edit-part"] [data-value="furniture"]'), 'the 家具 switch');
   await tap3d(pc, false, 'f-desk');
   must(await editorOn(pc, 'f-desk'), 'a click on デスク in 3D did not open it in the editor');
   await enter(pc, basic(pc, '向き（度）'), '30', 'the 向き field');
@@ -2242,6 +2245,7 @@ async function scenario14(launch) {
   await press(phone, true, phone.locator('.mode-btn[data-mode="edit"]'), 'the 編集 mode button');
   must(await until(phone, () => window.__shimai.getState().mode === 'edit' && window.__shimai.editor?.debugInfo?.().editing),
     '編集 did not open the editor');
+  await press(phone, true, phone.locator('.ed-roomview [data-act="edit-part"] [data-value="room"]'), 'the 部屋 switch');
   await press(phone, true, phone.locator('.ed-roomview [data-act="edit-shape"]'), '形を直す');
   must(await viewIs(phone, 'shape'), '形を直す did not open the shape view');
   await reach(phone, true, cornerAt(phone, 5), 'corner 5');

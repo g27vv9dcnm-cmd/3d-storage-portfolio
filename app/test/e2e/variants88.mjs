@@ -24,7 +24,7 @@ const only = process.argv[2] || '';
 const { check, failures } = checker();
 const DIR = 'variants88';
 const OLD = model.PRESET_KEYS.slice(0, 68);
-const NEW = model.PRESET_KEYS.slice(68);
+const NEW = model.PRESET_KEYS.slice(68, 88); // round 3 (the five ハンガーラック of 2026-11-18 follow)
 const label = (key) => model.PRESETS[key].label;
 const T = {
   lid: (cover) => `「ふた」はいちばん上の段だけです。ふたを開けると、${cover}ごと床板が上がります。`,
@@ -201,7 +201,8 @@ async function catalog() {
     await openCatalog(page, 'all');
     const inOrder = (keys) => model.CATEGORIES.flatMap((c) => keys.filter((k) => model.PRESETS[k].category === c.key));
     const all = (await catalogCards(page)).map((c) => c.preset);
-    check('すべての家具を見る: 88 cards, section by section in catalog order', all.length === 88 && same(all, inOrder(model.PRESET_KEYS)), all.length);
+    check('すべての家具を見る: every card (93 since the ハンガーラックの形, 2026-11-18), section by section in catalog order',
+      all.length === model.PRESET_KEYS.length && all.length === 93 && same(all, inOrder(model.PRESET_KEYS)), all.length);
     check('…the 68 older cards in the order they had', same(all.filter((k) => OLD.includes(k)), inOrder(OLD)));
     const sections = model.CATEGORIES.filter((c) => NEW.some((k) => model.PRESETS[k].category === c.key));
     check('the 20 are in ベッド, 棚・ラック, 収納家具, 小物入れ, キッチン, 洗面所・トイレ, 玄関 and リビング',

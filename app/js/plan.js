@@ -39,32 +39,63 @@ function boundsOf(points) {
 }
 
 // createPlan({ doc, label, front }) → { root, update, toScreen, fromScreen, on, handle, cancel, destroy }.
-// update({ outline, pieces, selected, draw, frame }): the corners to draw ({ id, x, z }, clockwise), the footprints of
-// the pieces on the floor (each a list of { x, z }), the picked wall or corner ({ kind, id } or null), the drawing in
-// progress ({ points, hover, closed } or null) and the part of the room to show ({ x0, x1, z0, z1 }).
+// update({ outline, pieces, slopes, selected, draw, frame }): the corners to draw ({ id, x, z }, clockwise), the
+// footprints of the pieces on the floor (each a list of { x, z }), the sloped parts of the ceiling (each { wall, low,
+// area }: hatched over its area, its low height written by its wall), the picked wall or corner ({ kind, id } or null),
+// the drawing in progress ({ points, hover, closed } or null) and the part of the room to show ({ x0, x1, z0, z1 }).
 // Events: select ({ kind: 'wall' | 'corner', id } or null), drag / drop (corner id, { x, z } in cm as the pointer
 // put it, gesture), dragcancel (corner id, gesture), drawpoint ({ x, z }), drawclose, hover ({ x, z } or null).
-export function createPlan({ doc, label, front = '手前' }) {
+const ZOOM_MAX = 6;      // the most the figure is zoomed in (design 2026-11-20)
+const KNOB_R = 19;      // px: a push or cut knob, which the lengths keep clear of
+
+export function createPlan({ doc, label, front = '手前', words = {} }) {
+  const W_ = { big: '図を大きく', small: '元の大きさ', fit: '全体を表示', ...words };
   const win = doc.defaultView || globalThis;
   const svg = svgEl(doc, 'svg', { class: 'ed-plan-svg', 'aria-hidden': 'true', focusable: 'false' });
   const grid = svgEl(doc, 'g', { class: 'ed-plan-grid' });
   const ghost = svgEl(doc, 'polygon', { class: 'ed-plan-ghost' });
   const floor = svgEl(doc, 'polygon', { class: 'ed-plan-floor' });
   const pieceLayer = svgEl(doc, 'g', { class: 'ed-plan-pieces' });
+  // the sloped parts of the ceiling: a hatch (one pattern per figure) and the heights at their walls
+  const hatchId = `ed-hatch-${Math.random().toString(36).slice(2, 9)}`;
+  const hatch = svgEl(doc, 'pattern', { id: hatchId, patternUnits: 'userSpaceOnUse', width: 7, height: 7, patternTransform: 'rotate(45)' });
+  hatch.append(svgEl(doc, 'line', { class: 'ed-plan-hatch', x1: 0, y1: 0, x2: 0, y2: 7 }));
+  const defs = svgEl(doc, 'defs');
+  defs.append(hatch);
+  const slopeLayer = svgEl(doc, 'g', { class: 'ed-plan-slopes' });
+  const dropLayer = svgEl(doc, 'g', { class: 'ed-plan-drops' });      // 下がり天井 (design 2026-11-18)
   const walls = svgEl(doc, 'polygon', { class: 'ed-plan-walls' });
   const picked = svgEl(doc, 'line', { class: 'ed-plan-picked' });
   const openLayer = svgEl(doc, 'g', { class: 'ed-plan-openings' });
+  const span = svgEl(doc, 'line', { class: 'ed-plan-span' });     // the part of a wall being pushed (design 2026-11-15)
   const hits = svgEl(doc, 'g', { class: 'ed-plan-hits' });
   const drawLayer = svgEl(doc, 'g', { class: 'ed-plan-draw' });
-  svg.append(grid, ghost, floor, pieceLayer, walls, picked, openLayer, hits, drawLayer);
+  svg.append(defs, grid, ghost, floor, slopeLayer, pieceLayer, dropLayer, walls, picked, openLayer, span, hits, drawLayer);
   const handles = doc.createElement('div');
   handles.className = 'ed-plan-handles';
   const tip = doc.createElement('span');
   tip.className = 'ed-plan-tip';
   tip.hidden = true;
+  // 辺の長さ (design 2026-11-20): the picked wall's length tapped turns into a field there; Enter (or the field left) saves it
+  const lenBox = doc.createElement('form');
+  lenBox.className = 'ed-plan-lenedit';
+  lenBox.hidden = true;
+  const lenInput = doc.createElement('input');
+  lenInput.type = 'text';
+  lenInput.inputMode = 'decimal';
+  lenInput.enterKeyHint = 'done';
+  lenInput.autocomplete = 'off';
+  const lenUnit = doc.createElement('span');
+  lenUnit.textContent = 'cm';
+  const lenErr = doc.createElement('p');
+  lenErr.className = 'ed-plan-lenerr';
+  lenErr.setAttribute('role', 'alert');
+  lenErr.hidden = true;
+  lenBox.append(lenInput, lenUnit, lenErr);
+  let lenWall = null;          // the wall whose length the field shows
   const stage = doc.createElement('div');
   stage.className = 'ed-plan-stage';
-  stage.append(svg, handles, tip);
+  stage.append(svg, handles, tip, lenBox);
   const caption = doc.createElement('p');
   caption.className = 'ed-plan-front';
   caption.textContent = front;
@@ -74,16 +105,38 @@ export function createPlan({ doc, label, front = '手前' }) {
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', label);
   root.setAttribute('data-sheet-nodrag', ''); // the phone's sheet leaves a finger on the figure alone
-  root.append(stage, caption);
+  // 図を大きく and 全体を表示 (design 2026-11-20): the figure as tall as the screen; zoomed with two fingers (or the
+  // wheel with Ctrl, a trackpad's pinch) and moved with one on the floor while zoomed
+  const tools = doc.createElement('div');
+  tools.className = 'ed-plan-tools';
+  const toolBtn = (cls, act) => {
+    const b = doc.createElement('button');
+    b.type = 'button';
+    b.className = `ed-btn ed-btn-secondary ed-btn-sm ${cls}`;
+    b.dataset.act = act;
+    b.append(doc.createElement('span'));
+    return b;
+  };
+  const bigBtn = toolBtn('ed-plan-big', 'plan-big');
+  const fitBtn = toolBtn('ed-plan-fit', 'plan-fit');
+  fitBtn.firstChild.textContent = W_.fit;
+  fitBtn.hidden = true;
+  tools.append(fitBtn, bigBtn);
+  root.append(tools, stage, caption);
 
   const listeners = new Map();
   const emit = (type, ...args) => { for (const fn of listeners.get(type) ?? []) fn(...args); };
   const buttons = new Map();   // 'c:id' / 'w:id' → button
+  const knobs = new Map();     // key → button of a push or cut knob (design 2026-11-15)
   let shown = null;            // the last update's arguments
   let L = null;                // the layout: px per cm (s), the origin (ox, oy), the stage's size (W, H)
   let room = { l: 0, r: 0, t: 0, b: 0 }; // px more on each side for the lengths moved out (placeLengths)
   let press = null;            // the pointer pressed on the figure
   let gesture = 0;
+  let big = false;             // 図を大きく
+  let zoom = { k: 1, px: 0, py: 0 }; // zoomed about the stage's middle by k, then moved by (px, py) px
+  const touches = new Map();   // pointer id → { x, y } of the fingers on the stage
+  let pinch = null;            // two fingers zooming: { d0, k0, bx, by } (bx, by: the middle unzoomed)
 
   const sx = (x) => L.ox + x * L.s;
   const sy = (z) => L.oy + z * L.s;
@@ -182,15 +235,19 @@ export function createPlan({ doc, label, front = '手前' }) {
     if (!(W > 0)) return null;
     const pad = padsFor(ws, sizes, drawing, extra);
     const fw = Math.max(1, frame.x1 - frame.x0), fh = Math.max(1, frame.z1 - frame.z0);
-    const maxH = Math.min(460, Math.max(260, (win.innerHeight || 800) * 0.55));
+    const vh = win.visualViewport?.height || win.innerHeight || 800;
+    const maxH = big ? Math.max(320, vh - 150) : Math.min(460, Math.max(260, vh * 0.55));
     let s = Math.min((W - pad.l - pad.r) / fw, (maxH - pad.t - pad.b) / fh);
     if (!(s > 0)) s = 0.05;
-    const H = Math.max(MIN_H, Math.round(fh * s + pad.t + pad.b));
-    return {
-      W, H, s,
-      ox: pad.l + (W - pad.l - pad.r - fw * s) / 2 - frame.x0 * s,
-      oy: pad.t + (H - pad.t - pad.b - fh * s) / 2 - frame.z0 * s,
-    };
+    // (図を大きく: as tall as the shape needs at its new size, and at most as tall as the figure is wide, so a shape the
+    // width holds back leaves little empty above and below; design 2026-11-20)
+    const fit = Math.max(MIN_H, Math.round(fh * s + pad.t + pad.b));
+    const H = big ? Math.max(fit, Math.min(Math.round(maxH), Math.round(W))) : fit;
+    const ox = pad.l + (W - pad.l - pad.r - fw * s) / 2 - frame.x0 * s;
+    const oy = pad.t + (H - pad.t - pad.b - fh * s) / 2 - frame.z0 * s;
+    if (drawing || zoom.k === 1 && !zoom.px && !zoom.py) return { W, H, s, ox, oy };
+    // zoomed: about the middle, then moved
+    return { W, H, s: s * zoom.k, ox: W / 2 + (ox - W / 2) * zoom.k + zoom.px, oy: H / 2 + (oy - H / 2) * zoom.k + zoom.py };
   }
 
   // Where each wall's length goes ({ x, y } its middle, x0 … y1 its box, in px): outside the wall by its middle; when
@@ -202,11 +259,14 @@ export function createPlan({ doc, label, front = '手前' }) {
   // where it covers least, a length's text before a corner.
   function placeLengths(outline, ws, sizes) {
     const dots = outline.map((c) => ({ x: sx(c.x), y: sy(c.z) }));
+    // the corners and the knobs of a push or a cut, which a length must not cover (design 2026-11-20)
+    const marks = [...dots.map((p) => ({ ...p, r: DOT_R + 2 })),
+      ...(shown?.knobs ?? []).map((k) => ({ x: sx(k.x) + (k.off?.x ?? 0), y: sy(k.z) + (k.off?.y ?? 0), r: KNOB_R }))];
     const onDots = (r) => {
       let c = 0;
-      for (const p of dots) {
+      for (const p of marks) {
         const dx = Math.max(r.x0, Math.min(p.x, r.x1)) - p.x, dy = Math.max(r.y0, Math.min(p.y, r.y1)) - p.y;
-        c += Math.max(0, DOT_R + 2 - Math.hypot(dx, dy)) * 12;
+        c += Math.max(0, p.r - Math.hypot(dx, dy)) * 12;
       }
       return c;
     };
@@ -312,7 +372,7 @@ export function createPlan({ doc, label, front = '手前' }) {
 
   function update(next) {
     shown = next;
-    const { outline, pieces = [], selected = null, draw = null, openings = [], opening = null } = next;
+    const { outline, pieces = [], selected = null, draw = null, openings = [], opening = null, knobs: knobList = [], base = null, span: spanAt = null } = next;
     const frame = next.frame ?? boundsOf(outline);
     root.classList.toggle('is-drawing', !!draw);
     handles.hidden = !!draw;
@@ -327,7 +387,7 @@ export function createPlan({ doc, label, front = '手前' }) {
     // corner being dragged (a frame given) keeps the layout the figure had when it was pressed, so the figure stays still
     // under the finger while the corner's walls turn and their lengths change.
     let spots = null;
-    const held = next.frame && !draw && press?.corner && press.layout?.W === stage.clientWidth ? press.layout : null;
+    const held = next.frame && !draw && (press?.corner || press?.knob) && press.layout?.W === stage.clientWidth ? press.layout : null;
     if (held) {
       L = held;
       spots = placeLengths(outline, ws, sizes);
@@ -335,17 +395,19 @@ export function createPlan({ doc, label, front = '手前' }) {
       L = layout(ws, sizes, frame, !!draw, room);
       if (L && !draw) spots = placeLengths(outline, ws, sizes);
     } else {
-      room = { l: 0, r: 0, t: 0, b: 0 };
+      // (zoomed: the room the lengths had unzoomed stays, so the figure does not jump)
+      if (zoom.k === 1) room = { l: 0, r: 0, t: 0, b: 0 };
       for (let pass = 1; ; pass += 1) {
         L = layout(ws, sizes, frame, !!draw, room);
         if (!L || draw) break;
         spots = placeLengths(outline, ws, sizes);
-        const over = pass < 3 ? beyond(spots, cssPx('--plan-wall-hit', 0)) : null;
+        const over = pass < 3 && zoom.k === 1 ? beyond(spots, cssPx('--plan-wall-hit', 0)) : null;
         if (!over) break;
         room = { l: room.l + over.l, r: room.r + over.r, t: room.t + over.t, b: room.b + over.b };
       }
     }
     if (!L) return;
+    syncTools(!!draw);
     stage.style.height = `${L.H}px`;
     svg.setAttribute('width', L.W);
     svg.setAttribute('height', L.H);
@@ -361,10 +423,34 @@ export function createPlan({ doc, label, front = '手前' }) {
       }
     }
     // While drawing the room as it is stays as a dashed line to draw over.
-    ghost.setAttribute('points', draw ? pointsOf(outline) : '');
+    ghost.setAttribute('points', draw ? pointsOf(outline) : base ? pointsOf(base) : '');
     floor.setAttribute('points', draw ? '' : pointsOf(outline));
     walls.setAttribute('points', draw ? '' : pointsOf(outline));
     pieceLayer.replaceChildren(...(draw ? [] : pieces.map((p) => svgEl(doc, 'polygon', { points: pointsOf(p) }))));
+    // each sloped part hatched, and its low height written just inside the middle of its wall (on a side wall it
+    // starts at the wall, so it never runs over the wall's length outside)
+    const slopes = draw ? [] : (next.slopes ?? []);
+    slopeLayer.replaceChildren(...slopes.flatMap((v) => {
+      const w = ws.find((x) => x.id === v.wall);
+      if (!w || !v.area?.length) return [];
+      const side = Math.abs(w.nx) > 0.5;
+      const mx = sx((w.a.x + w.b.x) / 2) + w.nx * (side ? 6 : 14);
+      const my = sy((w.a.z + w.b.z) / 2) + w.nz * (side ? 6 : 14);
+      const anchor = !side ? 'middle' : w.nx > 0 ? 'start' : 'end';
+      const label = svgEl(doc, 'text', { class: 'ed-plan-slopelow', x: mx.toFixed(1), y: my.toFixed(1), 'text-anchor': anchor, 'dominant-baseline': 'central' });
+      label.textContent = `${Math.round(v.low * 10) / 10}cm`;
+      return [svgEl(doc, 'polygon', { class: 'ed-plan-slope', points: pointsOf(v.area), fill: `url(#${hatchId})` }), label];
+    }));
+
+    // each 下がり天井 box a dashed rectangle with the height under it; the one picked in the panel (`drop`) in the accent
+    const drops = draw ? [] : (next.drops ?? []);
+    dropLayer.replaceChildren(...drops.flatMap((d) => {
+      const pts = [{ x: d.x0, z: d.z0 }, { x: d.x1, z: d.z0 }, { x: d.x1, z: d.z1 }, { x: d.x0, z: d.z1 }];
+      const label = svgEl(doc, 'text', { class: 'ed-plan-droplow', x: sx((d.x0 + d.x1) / 2).toFixed(1), y: sy((d.z0 + d.z1) / 2).toFixed(1),
+        'text-anchor': 'middle', 'dominant-baseline': 'central' });
+      label.textContent = `${Math.round(d.low * 10) / 10}cm`;
+      return [svgEl(doc, 'polygon', { class: `ed-plan-drop${d.id === next.drop ? ' is-picked' : ''}`, 'data-drop': d.id, points: pointsOf(pts) }), label];
+    }));
 
     const pick = !draw && selected?.kind === 'wall' ? ws.find((w) => w.id === selected.id) : null;
     picked.setAttribute('visibility', pick ? 'visible' : 'hidden');
@@ -373,6 +459,11 @@ export function createPlan({ doc, label, front = '手前' }) {
       for (const [k, v] of Object.entries(ends)) picked.setAttribute(k, v);
     }
     drawOpenings(draw ? [] : openings, opening);
+    span.setAttribute('visibility', !draw && spanAt ? 'visible' : 'hidden');
+    if (!draw && spanAt) {
+      const ends = { x1: sx(spanAt.a.x), y1: sy(spanAt.a.z), x2: sx(spanAt.b.x), y2: sy(spanAt.b.z) };
+      for (const [k, v] of Object.entries(ends)) span.setAttribute(k, v);
+    }
     hits.replaceChildren(...(draw ? [] : ws.map((w) => svgEl(doc, 'line', {
       'data-hit': w.id, x1: sx(w.a.x), y1: sy(w.a.z), x2: sx(w.b.x), y2: sy(w.b.z),
     }))));
@@ -389,6 +480,8 @@ export function createPlan({ doc, label, front = '手前' }) {
         b.style.top = `${spots[i].y}px`;
       });
     }
+    placeLength(draw ? null : ws.findIndex((w) => w.id === lenWall), spots);
+    syncKnobs(draw ? [] : knobList);
     drawDrawing(draw);
   }
 
@@ -491,6 +584,36 @@ export function createPlan({ doc, label, front = '手前' }) {
     openLayer.replaceChildren(...nodes);
   }
 
+  // The knobs of a push or a cut (design 2026-11-15): { key, x, z, kind ('width' | 'push' | 'end' | 'cut'), label, text,
+  // rot (deg, the way the knob moves), off: { x, y } px from the point }. Kept by key so a knob dragged stays the same
+  // button; after the corners and walls in reading order.
+  function syncKnobs(list) {
+    const keep = new Set();
+    for (const k of list) {
+      let b = knobs.get(k.key);
+      if (!b) {
+        b = doc.createElement('button');
+        b.type = 'button';
+        b.dataset.knob = k.key;
+        b.append(doc.createElement('span'));
+        knobs.set(k.key, b);
+      }
+      b.className = `ed-plan-knob is-${k.kind}`;
+      setAttr(b, 'aria-label', k.label);
+      if (b.firstChild.textContent !== (k.text ?? '')) b.firstChild.textContent = k.text ?? '';
+      b.style.setProperty('--rot', `${Number(k.rot) || 0}deg`);
+      b.style.left = `${sx(k.x) + (k.off?.x ?? 0)}px`;
+      b.style.top = `${sy(k.z) + (k.off?.y ?? 0)}px`;
+      if (b.parentNode !== handles) handles.append(b);
+      keep.add(b);
+    }
+    for (const [key, b] of knobs) {
+      if (keep.has(b)) continue;
+      knobs.delete(key);
+      b.remove();
+    }
+  }
+
   function drawDrawing(draw) {
     drawLayer.replaceChildren();
     tip.hidden = true;
@@ -523,11 +646,148 @@ export function createPlan({ doc, label, front = '手前' }) {
 
   // ---------------------------------------------------------------------------------------- pointer
 
+  function placeLength(i, spots) {
+    if (lenWall == null) return;
+    if (i == null || i < 0 || !spots?.[i]) {
+      closeLength();
+      return;
+    }
+    lenBox.style.left = `${Math.min(Math.max(spots[i].x, 60), L.W - 60)}px`;
+    lenBox.style.top = `${spots[i].y}px`;
+  }
+  function openLength(wallId) {
+    const w = wallsOf(shown?.outline ?? []).find((v) => v.id === wallId);
+    if (!w) return;
+    lenWall = wallId;
+    lenInput.value = String(Math.round(w.length * 10) / 10);
+    lenInput.setAttribute('aria-label', `${buttons.get(`w:${wallId}`)?.getAttribute('aria-label')?.split('、')[0] ?? '壁'}の長さ（cm）`);
+    lenErr.hidden = true;
+    lenBox.hidden = false;
+    lenOpened = Date.now();
+    update(shown);
+    lenInput.focus({ preventScroll: true });
+    lenInput.select();
+  }
+  function closeLength() {
+    const had = lenWall;
+    lenWall = null;
+    lenBox.hidden = true;
+    lenErr.hidden = true;
+    return had;
+  }
+  // the editor answers with an error to show (the field stays) or nothing (the field closes)
+  function saveLength() {
+    if (lenWall == null) return;
+    const id = lenWall;
+    const w = wallsOf(shown?.outline ?? []).find((v) => v.id === id);
+    const raw = lenInput.value;
+    if (w && Number(raw) === Math.round(w.length * 10) / 10) {
+      closeLength();
+      return;
+    }
+    let error = null;
+    emit('length', id, raw, (text) => { error = text; });
+    if (error) {
+      lenErr.textContent = error;
+      lenErr.hidden = false;
+      lenInput.select();
+    } else closeLength();
+  }
+  lenBox.addEventListener('submit', (e) => {
+    e.preventDefault();
+    saveLength();
+  });
+  lenInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = closeLength();
+      buttons.get(`w:${id}`)?.focus({ preventScroll: true });
+    }
+  });
+  let lenOpened = 0;
+  lenInput.addEventListener('blur', (e) => {
+    if (lenWall == null) return;
+    // a press's own after-events just after the field opened do not close it
+    if (!e.relatedTarget && Date.now() - lenOpened < 400) {
+      lenInput.focus({ preventScroll: true });
+      return;
+    }
+    if (lenErr.hidden) saveLength();
+    else closeLength();
+  });
+
+  function syncTools(drawing) {
+    root.classList.toggle('is-big', big);
+    const zoomed = zoom.k !== 1 || !!zoom.px || !!zoom.py;
+    root.classList.toggle('is-zoomed', zoomed);
+    bigBtn.firstChild.textContent = big ? W_.small : W_.big;
+    bigBtn.setAttribute('aria-pressed', String(big));
+    fitBtn.hidden = !zoomed || drawing;
+  }
+  function setBig(on) {
+    big = !!on;
+    zoom = { k: 1, px: 0, py: 0 };
+    if (shown) update(shown);
+    emit('big', big);
+    if (big) root.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+  }
+  function setZoom(next) {
+    const k = Math.min(ZOOM_MAX, Math.max(1, next.k));
+    zoom = k === 1 ? { k: 1, px: 0, py: 0 } : { k, px: next.px, py: next.py };
+    if (shown) update(shown);
+  }
+  // The zoom that keeps the unzoomed point (bx, by) under the screen point (x, y), stage px.
+  const zoomAt = (k, bx, by, x, y) => {
+    const c = { x: L.W / 2, y: L.H / 2 };
+    const kk = Math.min(ZOOM_MAX, Math.max(1, k));
+    return { k: kk, px: x - c.x - (bx - c.x) * kk, py: y - c.y - (by - c.y) * kk };
+  };
+  const unzoomed = (x, y) => ({ x: L.W / 2 + (x - L.W / 2 - zoom.px) / zoom.k, y: L.H / 2 + (y - L.H / 2 - zoom.py) / zoom.k });
+  const local = (e) => {
+    const o = origin();
+    return { x: e.clientX - o.x, y: e.clientY - o.y };
+  };
+  bigBtn.addEventListener('click', () => setBig(!big));
+  fitBtn.addEventListener('click', () => setZoom({ k: 1 }));
+
   function onDown(e) {
+    if (e.pointerType === 'touch' && shown && L && !shown.draw) {
+      // a first finger starts afresh (a lift the stage never heard of leaves nothing behind)
+      if (e.isPrimary) {
+        touches.clear();
+        pinch = null;
+      }
+      touches.set(e.pointerId, local(e));
+      if (touches.size === 2) {
+        // a second finger: the press under way stops (a drag goes back) and the two fingers zoom
+        const p = press;
+        press = null;
+        if (p?.corner && p.moved) emit('dragcancel', p.corner, p.gesture);
+        if (p?.knob) emit('knobdrop', p.knob, null, p.gesture);
+        const [a, b] = [...touches.values()];
+        const m = unzoomed((a.x + b.x) / 2, (a.y + b.y) / 2);
+        pinch = { d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), k0: zoom.k, bx: m.x, by: m.y };
+        try { stage.setPointerCapture(e.pointerId); } catch { /* the pointer is gone */ }
+        return;
+      }
+      if (touches.size > 2) return;
+    }
     if (!shown || !L || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (shown.draw) {
       press = { id: e.pointerId, x: e.clientX, y: e.clientY, draw: true, moved: false };
       try { stage.setPointerCapture(e.pointerId); } catch { /* the pointer is gone */ }
+      return;
+    }
+    const knob = e.target.closest?.('.ed-plan-knob');
+    if (knob) {
+      const k = shownKnob(knob.dataset.knob);
+      if (!k) return;
+      knob.focus({ preventScroll: true });
+      gesture += 1;
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY, knob: k.key, cx: k.x, cz: k.z, s: L.s, layout: L, gesture, moved: false };
+      emit('knobstart', k.key, press.gesture, { x: k.x, z: k.z });
+      try { knob.setPointerCapture(e.pointerId); } catch { /* the pointer is gone */ }
       return;
     }
     const corner = e.target.closest?.('.ed-plan-corner');
@@ -546,8 +806,17 @@ export function createPlan({ doc, label, front = '手前' }) {
     } else if (wall) {
       wall.focus({ preventScroll: true });
       emit('select', { kind: 'wall', id: wall.dataset.wall });
+      // a tap on the length of the wall already picked (no push or cut shown) opens the length's field
+      const again = shown.selected?.kind === 'wall' && shown.selected.id === wall.dataset.wall && !shown.base;
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY, wall: wall.dataset.wall, again, moved: false };
+      // (no mouse events after it: their press would take the focus from the field the tap opens)
+      if (e.pointerType !== 'mouse') e.preventDefault();
     } else if (hit) {
       emit('select', { kind: 'wall', id: hit.getAttribute('data-hit') });
+    } else if (zoom.k > 1) {
+      // zoomed: the floor pressed moves the figure; let go without moving, it picks nothing
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY, pan: true, px: zoom.px, py: zoom.py, moved: false };
+      try { stage.setPointerCapture(e.pointerId); } catch { /* the pointer is gone */ }
     } else {
       emit('select', null);
     }
@@ -556,19 +825,47 @@ export function createPlan({ doc, label, front = '手前' }) {
   const dragPoint = (p, e) => ({ x: p.cx + (e.clientX - p.x) / p.s, z: p.cz + (e.clientY - p.y) / p.s });
 
   function onMove(e) {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, local(e));
+    if (pinch) {
+      if (touches.size >= 2) {
+        const [a, b] = [...touches.values()];
+        const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+        setZoom(zoomAt(pinch.k0 * (d / pinch.d0), pinch.bx, pinch.by, (a.x + b.x) / 2, (a.y + b.y) / 2));
+      }
+      return;
+    }
     const p = press;
+    if (p?.pan && e.pointerId === p.id) {
+      if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > DRAG_PX) p.moved = true;
+      if (p.moved) setZoom({ k: zoom.k, px: p.px + e.clientX - p.x, py: p.py + e.clientY - p.y });
+      return;
+    }
     if (p && e.pointerId === p.id) {
       if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > DRAG_PX) p.moved = true;
       if (p.corner && p.moved) emit('drag', p.corner, dragPoint(p, e), p.gesture);
+      if (p.knob && p.moved) emit('knob', p.knob, dragPoint(p, e), p.gesture);
       return;
     }
     if (shown?.draw && e.pointerType === 'mouse' && !e.buttons) emit('hover', fromScreen(e.clientX, e.clientY));
   }
 
   function onUp(e) {
+    touches.delete(e.pointerId);
+    if (pinch) {
+      if (!touches.size) pinch = null;
+      return;
+    }
     const p = press;
     if (!p || e.pointerId !== p.id) return;
     press = null;
+    if (p.pan) {
+      if (!p.moved) emit('select', null);
+      return;
+    }
+    if (p.wall) {
+      if (p.again && !p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) <= DRAG_PX) openLength(p.wall);
+      return;
+    }
     if (p.draw) {
       // The corner goes where the press is let go, also after the finger slid to the place meant (design §7.4); a press
       // let go off the figure (a swipe out of it) adds none.
@@ -586,20 +883,30 @@ export function createPlan({ doc, label, front = '手前' }) {
       emit('drawpoint', fromScreen(e.clientX, e.clientY));
     } else if (p.corner && p.moved) {
       emit('drop', p.corner, dragPoint(p, e), p.gesture);
+    } else if (p.knob) {
+      emit('knobdrop', p.knob, p.moved ? dragPoint(p, e) : null, p.gesture);
     }
   }
 
+  const shownKnob = (key) => (shown?.knobs ?? []).find((k) => k.key === key) ?? null;
+
   function onCancel(e) {
+    touches.delete(e.pointerId);
+    if (pinch) {
+      if (!touches.size) pinch = null;
+      return;
+    }
     const p = press;
     if (!p || e.pointerId !== p.id) return;
     press = null;
     if (p.corner && p.moved) emit('dragcancel', p.corner, p.gesture);
+    if (p.knob) emit('knobdrop', p.knob, null, p.gesture);
   }
 
   // Enter or Space on a corner or a wall picks it (a pointer picks on its press).
   function onClick(e) {
     const b = e.target.closest?.('button');
-    if (!b || e.detail !== 0) return;
+    if (!b || e.detail !== 0 || b.dataset.knob != null) return;
     emit('select', b.dataset.corner != null ? { kind: 'corner', id: b.dataset.corner } : { kind: 'wall', id: b.dataset.wall });
   }
 
@@ -609,7 +916,16 @@ export function createPlan({ doc, label, front = '手前' }) {
   stage.addEventListener('pointermove', onMove);
   stage.addEventListener('pointerup', onUp);
   stage.addEventListener('pointercancel', onCancel);
+  stage.addEventListener('lostpointercapture', (e) => { if (touches.has(e.pointerId) && pinch) onCancel(e); });
   stage.addEventListener('pointerleave', onLeave);
+  // a trackpad's pinch (the wheel with Ctrl) zooms about the pointer
+  stage.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey || !L || shown?.draw) return;
+    e.preventDefault();
+    const at = local(e);
+    const b = unzoomed(at.x, at.y);
+    setZoom(zoomAt(zoom.k * Math.exp(-e.deltaY / 200), b.x, b.y, at.x, at.y));
+  }, { passive: false });
   handles.addEventListener('click', onClick);
 
   // A new width (the panel, the phone turned) lays the figure out again.
@@ -629,9 +945,19 @@ export function createPlan({ doc, label, front = '手前' }) {
     },
     // The button of a corner or a wall (null when the figure has none).
     handle: (kind, id) => buttons.get(`${kind === 'corner' ? 'c' : 'w'}:${id}`) ?? null,
+    tools,
+    openLength,
+    closeLength,
+    isPressed: () => !!press || !!pinch,
+    setBig,
+    isBig: () => big,
+    setZoom,
+    zoomOf: () => ({ ...zoom }),
     // Forgets the press under way: a drag gives no more events (Esc, a shape from elsewhere).
     cancel() {
       press = null;
+      pinch = null;
+      touches.clear();
     },
     destroy() {
       resize?.disconnect();

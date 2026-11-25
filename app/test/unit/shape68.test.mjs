@@ -34,7 +34,7 @@ function backOnWall(f, outline) {
 }
 
 test('all 88 presets are covered: the 68 of Version 8 as they were, then round 3\'s 20', () => {
-  assert.equal(m.PRESET_KEYS.length, 88);
+  assert.equal(m.PRESET_KEYS.length, 93);   // + ハンガーラックの形 (design 2026-11-18)
   assert.deepEqual(m.PRESET_KEYS.slice(0, 68), OLD68);
 });
 

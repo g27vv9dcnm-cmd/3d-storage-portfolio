@@ -960,6 +960,24 @@ const voidsOf = (model, f) => (model.frontRule(f)?.closed || model.styleOf(f) ==
 // What lies on a bed's base: its mattress, or the mats of a 畳ベッド (look tatami on a 床板下のふた bed).
 const bedCover = (model, f) => (model.styleOf(f) === 'lidbed' && model.lookOf(f) === 'tatami' ? 'tatami' : 'mattress');
 
+// ハンガーラックの形 (design 2026-11-18 §4; the twin of ui.js / editor.js): what a rack with a look stands on, under its
+// cells. An A型, a コーナー and a カバー付き rack: open under the lowest board (feet, no casters); a 突っ張り rack: open
+// under the lowest and over the highest board, with a pad (bar) at each end of each pole; a 壁付け hanger: its frame.
+function hangerLookShapes(model, f, inner, W, H, fm, band, list) {
+  const look = model.lookOf(f);
+  if (look === 'tension') {
+    band('open', inner, 0, fm.bottom);
+    band('open', inner, H - fm.top, H);
+    const pw = Math.min(fm.side * 2, W / 4), ph = Math.min(fm.bottom, fm.top, H / 8) * 0.5;
+    for (const x0 of [-W / 2, W / 2 - pw]) {
+      list.push({ shape: 'bar', x0, x1: x0 + pw, y0: 0, y1: ph });
+      list.push({ shape: 'bar', x0, x1: x0 + pw, y0: H - ph, y1: H });
+    }
+  } else if (look !== 'wall') {
+    band('open', inner, 0, fm.bottom * 0.55);
+  }
+}
+
 // What the rules of 収納のしかたがちがう家具 draw over a piece's cells (design 2026-11-12 §4.1): `list` with a shape right
 // before the first cell it covers (so it is painted under its cells, which stay the buttons) and a mark on the cells.
 //   フラップ扉 (model.flapRuns): { shape: 'flap' } per run; its cells leaf one | top | mid | bottom, face 'flap'
@@ -1005,6 +1023,13 @@ function withVariants(model, f, cells, list) {
   const glass = model.glassSlideRows(f, cells);
   if (glass.length) {
     for (const c of cells) if ((c.partRole ?? 'main') === 'main' && glass.includes(c.row)) marks.set(c.id, { face: 'glass' });
+  }
+  // カバー付きハンガーラック (design 2026-11-18 §4): the cover's front over every cell, the cells behind it see-through
+  if (model.lookOf(f) === 'cover' && cells.length) {
+    const fm = model.frameMetrics(f);
+    const W = Math.max(1, Number(f.width) || 1), H = Math.max(1, Number(f.height) || 1);
+    put(cells[0].id, { shape: 'cover', x0: -W / 2, x1: W / 2, y0: fm.bottom * 0.55, y1: H });
+    for (const c of cells) marks.set(c.id, { face: 'cover' });
   }
   if (!marks.size && !before.size) return list;
   return list.flatMap((e) => {
@@ -1112,6 +1137,8 @@ function pieceView(model, f, cells, W, H) {
     } else {
       list.push({ shape: bedCover(model, f), x0: -W / 2, x1: W / 2, y0: deckTop, y1: H });
     }
+  } else if (style === 'hanger' && model.lookOf(f)) {
+    hangerLookShapes(model, f, inner, W, H, fm, band, list);              // ハンガーラックの形 (design 2026-11-18 §4)
   } else if (style === 'hanger' || style === 'rack') {
     // Open below the lowest board: the end pipes / posts reach the floor (a hanger rack's on casters).
     const gap = style === 'hanger' ? fm.bottom * 0.55 : Math.max(0, fm.bottom - fm.divider);

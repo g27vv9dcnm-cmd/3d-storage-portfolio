@@ -11,7 +11,7 @@ import { FIXTURE, asJson, paint, stablePiece, withStableIds } from './views-lib.
 import { FIXTURE68 } from './views88-lib.mjs';
 import { OLD68 } from './keys-lib.mjs';
 
-const NEW = m.PRESET_KEYS.slice(68);               // round 3's 20
+const NEW = m.PRESET_KEYS.slice(68, 88);           // round 3's 20
 const EPS = 1e-9;
 const near = (actual, expected, msg, tol = 0.01) => {
   assert.equal(actual.length, expected.length, `${msg}: ${JSON.stringify(actual)}`);
@@ -130,7 +130,7 @@ function plain(list, msg) {
 }
 
 test('twins: frontView (ui.js) and frontShapes (editor.js) draw the same list for the 88 presets and the variants', () => {
-  assert.equal(m.PRESET_KEYS.length, 88);
+  assert.equal(m.PRESET_KEYS.length, 93);   // + ハンガーラックの形 (design 2026-11-18)
   for (const key of m.PRESET_KEYS) {
     const { ui, editor } = asJson(paint(m, stablePiece(m, key)));
     assert.deepEqual(editor, ui, key);
@@ -284,7 +284,7 @@ test('worked lists: プラスチックチェスト and 畳ユニット — the t
 test('worked lists: the rest draw nothing of round 3 (drawers, doors and 引き戸 as before)', () => {
   const done = new Set(['flaprange', 'flapshoebox', 'flaptvboard', 'floorbed', 'lidbed', 'longchestbed', 'tatamibed', 'foldcloset',
     'slideshelf', 'slidecupboard', 'plasticchest', 'tatamiunit']);
-  const rest = NEW.filter((k) => !done.has(k));
+  const rest = NEW.filter((k) => !done.has(k) && k in m.PRESETS && m.PRESET_KEYS.indexOf(k) < 88);
   assert.deepEqual(rest, ['oshiirechest', 'slidewardrobe', 'doorkitchen', 'counterboard', 'vanitydrawer', 'vanityslide', 'slideshoebox', 'drawertvboard']);
   for (const key of rest) plain(viewOf(key), key);
   // what they do draw is round 2's: the counter band and closed 「なし」, tall wooden leaves, the mirror cabinet

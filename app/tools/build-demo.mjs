@@ -12,6 +12,11 @@ const LOCAL_KEY = 'shimai.local.v1'; // must match js/store.js
 
 const app = await readFile(path.join(ROOT, 'index.html'), 'utf8');
 const sample = JSON.parse(await readFile(path.join(ROOT, 'test', 'fixtures', 'sample.json'), 'utf8'));
+// The demo room also gets a door and a window, so their handles can be tried.
+sample.rooms['sample-room'].openings = [
+  { id: 'od0001', kind: 'door', wall: 'front', offset: 230, width: 80, height: 200, sill: 0, swing: 'in', hinge: 'left' },
+  { id: 'ow0001', kind: 'window', wall: 'left', offset: 60, width: 165, height: 110, sill: 90 },
+];
 const seed = JSON.stringify({ rooms: sample.rooms, furniture: sample.furniture, items: sample.items, templates: {} })
   .replace(/</g, '\\u003c');
 

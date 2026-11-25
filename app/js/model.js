@@ -6,6 +6,7 @@
 // Room outlines (design 2026-11-05 §6–§7) live in js/roomshape.js; the model passes all of it on.
 import {
   isShaped, isRectRoom, roomOutline, outlineBounds, roomBounds, wallsOf, rectInOutline, outlineProblem, normalizeOutline,
+  pointInOutline, wallReach,
 } from './roomshape.js';
 export * from './roomshape.js';
 // Doors and windows (design 2026-11-12) live in js/openings.js; the model passes all of it on, too.
@@ -1146,6 +1147,79 @@ export const PRESETS = deepFreeze({
       rows: [1, 1].map((h) => ({ h, kinds: ['drawer'] })),
     },
   },
+  // ハンガーラックの形 (design 2026-11-18): five racks whose shape differs from the ハンガーラック. Style hanger; the look
+  // decides the frame (scene buildHangerLook), the front views and, for 'corner', where the cells are (cornerArm).
+  ahanger: {
+    label: 'A型ハンガーラック', category: 'shelf', note: '横から見るとA字・パイプ1本',
+    keywords: [...CLOTHES_WORDS, 'ハンガー', 'ハンガーラック', 'ラック', 'A型', 'A字', 'えーがた', '木製', 'コート', 'パイプ'],
+    style: 'hanger',
+    look: 'aframe',      // side frames shaped like an A: the legs splay toward the floor, front and back
+    frame: { side: 3, top: 4, bottom: 4, back: 0.3, divider: 3 },
+    holdsOnTop: false,
+    defaults: {
+      name: 'A型ハンガー', width: 100, depth: 60, height: 155, color: '#c9a77f',
+      rows: [{ h: 1, kinds: ['hang'], labels: ['ハンガー'] }],
+    },
+  },
+  tensionhanger: {
+    label: '突っ張りハンガーラック', category: 'shelf', note: '床と天井に突っ張る・上の棚とパイプ2本',
+    keywords: [...CLOTHES_WORDS, 'ハンガー', 'ハンガーラック', 'ラック', '突っ張り', 'つっぱり', '突っ張り棒', '天井', 'ポール', 'パイプ'],
+    style: 'hanger',
+    look: 'tension',     // two poles pressed between the floor and the ceiling; no base, no feet
+    ceiling: true,       // a new one is as high as its room (main.js newPiece)
+    frame: { side: 3.2, top: 4, bottom: 4, back: 0.3, divider: 2.5 },
+    holdsOnTop: false,
+    defaults: {
+      name: '突っ張りハンガー', width: 90, depth: 40, height: 240, color: '#f2f1ec',
+      rows: [
+        { h: 0.9, kinds: ['shelf'], labels: ['上の棚'] },
+        { h: 1.9, kinds: ['hang'], labels: ['上のパイプ'] },
+        { h: 2, kinds: ['hang'], labels: ['下のパイプ'] },
+      ],
+    },
+  },
+  wallhanger: {
+    label: '壁付けハンガー', category: 'shelf', note: '壁に付けるハンガーパイプ',
+    keywords: [...CLOTHES_WORDS, 'ハンガー', 'ハンガーバー', 'ハンガーパイプ', '壁', 'かべ', '壁付け', 'かべつけ', '壁掛け', 'コート', 'パイプ'],
+    style: 'hanger',
+    look: 'wall',        // a bar on two brackets fixed to the wall
+    wall: true,          // hangs on a wall at defaults.y (cm from the floor to its bottom), rests on nothing
+    frame: { side: 1.5, top: 1.5, bottom: 1, back: 1, divider: 1.5 },
+    holdsOnTop: false,
+    defaults: {
+      name: '壁付けハンガー', width: 80, depth: 30, height: 20, color: '#3e4249', y: 160,
+      rows: [{ h: 1, kinds: ['hang'], labels: ['ハンガー'] }],
+    },
+  },
+  cornerhanger: {
+    label: 'コーナーハンガーラック', category: 'shelf', note: '部屋の角に置くL字・パイプ2本',
+    keywords: [...CLOTHES_WORDS, 'ハンガー', 'ハンガーラック', 'ラック', 'コーナー', 'L字', 'エル字', '角', 'すみ', 'パイプ'],
+    style: 'hanger',
+    look: 'corner',      // L-shaped: a rail along the back and one along the left side (cornerArm)
+    frame: { side: 2.5, top: 4, bottom: 6, back: 0.3, divider: 3 },
+    holdsOnTop: false,
+    defaults: {
+      name: 'コーナーハンガー', width: 110, depth: 110, height: 175, color: '#3e4249',
+      rows: [
+        { h: 5, kinds: ['hang', 'hang'], labels: ['横のパイプ', '奥のパイプ'] },
+        { h: 1, kinds: ['shelf', 'shelf'], labels: ['横の下の棚', '奥の下の棚'] },
+      ],
+    },
+  },
+  coverhanger: {
+    label: 'カバー付きハンガーラック', category: 'shelf', note: '布のカバーで包む・前を巻き上げて開ける',
+    keywords: [...CLOTHES_WORDS, 'ハンガー', 'ハンガーラック', 'ラック', 'カバー', 'カバー付き', 'ほこり', 'ファンシーケース',
+      'クローゼットハンガー', '洋服掛け', 'ファスナー'],
+    style: 'hanger',
+    look: 'cover',       // a fabric cover round the frame; its front rolls up while a cell is open
+    frame: { side: 1.5, top: 3, bottom: 5, back: 0.5, divider: 2 },
+    holdsOnTop: false,
+    keepFront: 2,        // cm kept free in front of a box in every cell, so the shut cover's front hides it (cellSpace)
+    defaults: {
+      name: 'カバー付きハンガー', width: 90, depth: 50, height: 156, color: '#c9c2b6',
+      rows: [{ h: 5, kinds: ['hang'], labels: ['カバーの中'] }, { h: 1, kinds: ['shelf'], labels: ['下の棚'] }],
+    },
+  },
 });
 
 export const PRESET_KEYS = Object.freeze(Object.keys(PRESETS));
@@ -1491,8 +1565,57 @@ export function frameMetrics(f) {
 export function computeCells(f) {
   if (!f) return [];
   const out = [];
-  for (const part of furnitureParts(f)) pushPartCells(out, part);
+  const parts = furnitureParts(f);
+  for (const part of parts) pushPartCells(out, part);
+  const arm = cornerArm(f);                             // a コーナーハンガーラック's L (null for every other piece)
+  if (arm) cornerCells(out, arm, parts[0]);
   return out;
+}
+
+// ---------------------------------------------------------------- ハンガーラックの形 (design 2026-11-18)
+// The コーナーハンガーラック (look 'corner') is L-shaped: an arm along the left side (from the back to the front) and
+// one along the back (from the left side to the right). Its rows' first cell is the side arm; the other cells of a row
+// share the back arm. The arms are `t` cm thick (CORNER_ARM, less on a small rack). null — a plain ハンガーラック's
+// cells — for every other piece, a part view, and a corner rack with a row of one cell or an arm too thin for a cell.
+const CORNER_ARM = 45;
+export function cornerArm(f) {
+  if (!f || typeof f !== 'object' || styleOf(f) !== 'hanger' || presetOf(f).look !== 'corner' || ownFrame(f)) return null;
+  const rows = layoutRows(f.layout);
+  if (!rows.length || !rows.every((r) => r.cells.length >= 2)) return null;
+  const W = dimOf(f.width), D = dimOf(f.depth);
+  const t = Math.min(CORNER_ARM, W / 2, D / 2);
+  const m = frameMetrics(f);
+  const min = LIMITS.minCell;
+  const backCols = Math.max(...rows.map((r) => r.cells.length)) - 1;
+  if (t - m.side < min || t - m.back < min || D - t < min || W - t - m.side - backCols * m.divider < min * backCols) return null;
+  return { t, x0: -W / 2, x1: -W / 2 + t, z0: -D / 2, z1: -D / 2 + t };
+}
+
+// Moves the cells of a corner rack's part into its arms: each row's first cell on the side arm (x0…x1 the arm, z from
+// the back arm's front to the front), the others across the back arm (from the side arm to the right side, split by
+// their widths as usual; z from the back to the arm's front). Rows keep their heights.
+function cornerCells(out, arm, part) {
+  const { m } = part;
+  const byRow = new Map();
+  for (const c of out) {
+    if (!byRow.has(c.row)) byRow.set(c.row, []);
+    byRow.get(c.row).push(c);
+  }
+  for (const [ri, cells] of byRow) {
+    const ws = part.rows[ri].cells.map((c) => c.w);
+    const side = cells[0];
+    Object.assign(side, { x0: part.x0 + m.left, x1: arm.x1, z0: arm.z1, z1: part.z1, depth: part.z1 - arm.z1 });
+    const back = cells.slice(1);
+    const left = arm.x1 + m.divider, right = part.x1 - m.right;
+    const avail = right - left - (back.length - 1) * m.divider;
+    const sum = ws.slice(1).reduce((s, w) => s + w, 0);
+    let x0 = left;
+    back.forEach((c, i) => {
+      const x1 = i === back.length - 1 ? right : x0 + (avail * ws[i + 1]) / sum;
+      Object.assign(c, { x0, x1, z0: part.z0 + m.back, z1: arm.z1, depth: arm.z1 - part.z0 - m.back });
+      x0 = x1 + m.divider;
+    });
+  }
 }
 
 // One part's cells inside its box `x0…z1` and frame `m`; labels of a part other than the main one start with its name.
@@ -2419,7 +2542,518 @@ export function reshapeRoom(room, outline, list) {
   const moves = [];
   for (const f of resting) if (!fitsAt(f, next)) moves.push({ f, ...clampToRoom(f, next, f.x, f.z) });
   const stuck = resting.find((f) => fitsRoom(f, room) && !fitsRoom(f, next)) ?? null;
+  if (Array.isArray(room?.slopes)) next.slopes = slopesAfterReshape(room, outline);
+  if (Array.isArray(room?.drops)) next.drops = dropsAfterReshape(room, outline);
+  if (Array.isArray(room?.cornerHeights)) next.cornerHeights = cornerHeightsAfterReshape(room, outline);
   return { room: next, moves, stuck };
+}
+
+// -------------------------------------------------------------- sloped ceilings (design 2026-11-11 §2–§3)
+// rooms.slopes: [{ wall, low, run }]: over wall `wall` (a wall id of roomOutline) the ceiling is `low` cm high at the
+// wall and rises to the room's height (its flat part) `run` cm into the room. The ceiling anywhere is the least of the
+// flat height and every slope's plane there.
+
+export const SLOPE_LIMITS = deepFreeze({ lowMin: 30, runMin: 10, runMax: 2000 });
+
+// True when the whole outline lies on the inner side of wall `wallId`'s line (1e-6): only such a wall can slope (the
+// line of a wall of an L's notch runs through the room).
+export function slopeWallOk(outline, wallId) {
+  const w = Array.isArray(outline) ? wallsOf(outline).find((v) => v.id === wallId) : null;
+  if (!w) return false;
+  return outline.every((p) => (p.x - w.a.x) * w.nx + (p.z - w.a.z) * w.nz >= -1e-6);
+}
+
+// Stored slopes repaired: entries with a wall of the outline (the first one for each wall), finite low and run within
+// SLOPE_LIMITS, in the outline's order; null when none is left. (A low at or above the height is kept: the slope does
+// nothing until the room is made higher, and validateRoom refuses saving it so.)
+export function normalizeSlopes(raw, outline) {
+  if (!Array.isArray(raw) || !Array.isArray(outline)) return null;
+  const L = SLOPE_LIMITS;
+  const byWall = new Map();
+  for (const s of raw) {
+    if (!s || typeof s !== 'object' || typeof s.wall !== 'string' || byWall.has(s.wall)) continue;
+    const low = +s.low, run = +s.run;
+    if (!Number.isFinite(low) || !Number.isFinite(run) || low < L.lowMin || run < L.runMin || run > L.runMax) continue;
+    byWall.set(s.wall, { wall: s.wall, low: round6(low), run: round6(run) });
+  }
+  const out = outline.map((c) => byWall.get(c.id)).filter(Boolean);
+  return out.length ? out : null;
+}
+
+// Why this slope cannot be saved in this room (Japanese), or null.
+export function slopeProblem(room, slope) {
+  const outline = roomOutline(room);
+  const H = dimOf(room?.height);
+  if (!slope || !outline.some((c) => c.id === slope.wall)) return '壁が見つかりませんでした。';
+  if (!slopeWallOk(outline, slope.wall)) return 'この壁の線が部屋の中を通るため、天井を斜めにできません。';
+  const low = +slope.low, run = +slope.run;
+  const hi = Math.max(SLOPE_LIMITS.lowMin, Math.floor(H - 1));
+  if (!Number.isFinite(low) || !Number.isFinite(run)) return '数字で入力してください';
+  if (low < SLOPE_LIMITS.lowMin || low > hi) return `壁ぎわの高さは${SLOPE_LIMITS.lowMin}〜${hi}cmで入力してください`;
+  if (run < SLOPE_LIMITS.runMin || run > SLOPE_LIMITS.runMax) {
+    return `斜めの幅は${SLOPE_LIMITS.runMin}〜${SLOPE_LIMITS.runMax}cmで入力してください`;
+  }
+  return null;
+}
+
+// The least height (cm) a room with these slopes may have: each low must be at most floor(height − 1), so the height
+// at least ceil(low) + 1. 0 with no slopes.
+export function slopeHeightMin(slopes) {
+  const lows = (Array.isArray(slopes) ? slopes : []).map((v) => +v?.low).filter(Number.isFinite);
+  return lows.length ? Math.ceil(Math.max(...lows)) + 1 : 0;
+}
+
+const slopeCache = new WeakMap();
+// The slopes that shape the ceiling of `room` now (their wall there and able to slope, low below the height), each
+// with its wall's line: a (a point on it), nx/nz (its inward normal) and k (the rise per cm in).
+export function roomSlopes(room) {
+  if (!room || typeof room !== 'object' || !Array.isArray(room.slopes) || !room.slopes.length) return [];
+  const hit = slopeCache.get(room);
+  if (hit && hit.slopes === room.slopes && hit.height === room.height && hit.outline === room.outline
+    && hit.width === room.width && hit.depth === room.depth) return hit.list;
+  const outline = roomOutline(room);
+  const H = dimOf(room.height);
+  const walls = new Map(wallsOf(outline).map((w) => [w.id, w]));
+  const list = [];
+  for (const s of normalizeSlopes(room.slopes, outline) || []) {
+    const w = walls.get(s.wall);
+    if (!w || s.low >= H || !slopeWallOk(outline, s.wall)) continue;
+    list.push({ ...s, a: w.a, b: w.b, nx: w.nx, nz: w.nz, ux: w.ux, uz: w.uz, length: w.length, k: (H - s.low) / s.run });
+  }
+  slopeCache.set(room, { slopes: room.slopes, height: room.height, outline: room.outline, width: room.width, depth: room.depth, list });
+  return list;
+}
+
+
+// ------------------------------------------------------- 角の高さ (design 2026-11-20)
+// rooms.cornerHeights: [{ corner, height }]: the ceiling at corner `corner` (an outline corner id) lowered to `height`
+// cm (the top of that upright edge of the walls). Only a corner on the outline's convex hull can be lowered (an inner,
+// dented one cannot: no concave ceiling could reach it). The ceiling is then the upper convex hull of the corners'
+// tops (the others at the room's height): the least of its faces' planes, as the slopes, so everything that reads the
+// ceiling as the least of planes (the 3D view, ceilingOver) takes it as it is.
+
+// Stored corner heights repaired: entries of a corner of the outline (the first for each), a finite height of at
+// least SLOPE_LIMITS.lowMin, in the outline's order; null when none is left.
+export function normalizeCornerHeights(raw, outline) {
+  if (!Array.isArray(raw) || !Array.isArray(outline)) return null;
+  const by = new Map();
+  for (const v of raw) {
+    if (!v || typeof v !== 'object' || typeof v.corner !== 'string' || by.has(v.corner)) continue;
+    const h = +v.height;
+    if (!Number.isFinite(h) || h < SLOPE_LIMITS.lowMin) continue;
+    by.set(v.corner, { corner: v.corner, height: round6(h) });
+  }
+  const out = outline.map((c) => by.get(c.id)).filter(Boolean);
+  return out.length ? out : null;
+}
+
+// The ids of the corners of outline that are corners of its convex hull (not dented in, not in the middle of a
+// straight run).
+export function hullCornerIds(outline) {
+  if (!Array.isArray(outline) || outline.length < 3) return new Set();
+  const pts = outline.map((c) => ({ id: c.id, x: +c.x, z: +c.z })).sort((p, q) => p.x - q.x || p.z - q.z);
+  const cross = (o, a, b) => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+  const half = (list) => {
+    const h = [];
+    for (const p of list) {
+      // (relative: a corner a hair off a straight wall's line is no corner of the hull)
+      while (h.length >= 2) {
+        const o = h[h.length - 2], a = h[h.length - 1];
+        if (cross(o, a, p) > 1e-4 * Math.hypot(a.x - o.x, a.z - o.z) * Math.hypot(p.x - o.x, p.z - o.z)) break;
+        h.pop();
+      }
+      h.push(p);
+    }
+    h.pop();
+    return h;
+  };
+  return new Set([...half(pts), ...half(pts.slice().reverse())].map((p) => p.id));
+}
+
+// The corner heights after the room takes `outline`: those of a corner still there and still on its convex hull.
+export function cornerHeightsAfterReshape(room, outline) {
+  const hull = hullCornerIds(outline);
+  return (normalizeCornerHeights(room?.cornerHeights, outline) ?? []).filter((v) => hull.has(v.corner));
+}
+
+export const CORNER_NOT_HULL = '内側にへこんだ角や、まっすぐな壁の途中の角は、高さを変えられません';
+
+// The least room height (cm) these corner heights allow: ceil(highest) + 1; 0 with none.
+export function cornerHeightMin(list) {
+  const hs = (Array.isArray(list) ? list : []).map((v) => +v?.height).filter(Number.isFinite);
+  return hs.length ? Math.ceil(Math.max(...hs)) + 1 : 0;
+}
+
+// Why corner `corner` of room cannot be `height` cm high (Japanese), or null.
+export function cornerHeightProblem(room, corner, height) {
+  const outline = roomOutline(room);
+  if (!outline.some((c) => c.id === corner)) return '角が見つかりません';
+  if (!hullCornerIds(outline).has(corner)) return CORNER_NOT_HULL;
+  const h = +height;
+  if (!Number.isFinite(h)) return '数字で入力してください';
+  const H = dimOf(room?.height);
+  const hi = Math.max(SLOPE_LIMITS.lowMin, Math.floor(H - 1));
+  if (h < SLOPE_LIMITS.lowMin || h > hi) return `角の高さは${SLOPE_LIMITS.lowMin}〜${formatCm(hi)}cmで入力してください（天井の高さと同じにするときは${formatCm(H)}）`;
+  return null;
+}
+
+const cornerCache = new WeakMap();
+// The planes ([a, b, c]: y = a·x + b·z + c, cm) of the ceiling the lowered corners make (none: []): the faces of the
+// upper convex hull of the hull corners' tops, each corner at its height (below the room's) or else at the room's.
+export function roomCornerPlanes(room) {
+  if (!room || typeof room !== 'object' || !Array.isArray(room.cornerHeights) || !room.cornerHeights.length) return [];
+  const hit = cornerCache.get(room);
+  if (hit && hit.ch === room.cornerHeights && hit.height === room.height && hit.outline === room.outline
+    && hit.width === room.width && hit.depth === room.depth) return hit.list;
+  const outline = roomOutline(room);
+  const H = dimOf(room.height);
+  const hull = hullCornerIds(outline);
+  const low = new Map((normalizeCornerHeights(room.cornerHeights, outline) ?? [])
+    .filter((v) => hull.has(v.corner) && v.height < H).map((v) => [v.corner, v.height]));
+  let list = [];
+  if (low.size) {
+    const pts = outline.filter((c) => hull.has(c.id)).map((c) => ({ x: +c.x, z: +c.z, y: low.get(c.id) ?? H }));
+    const seen = new Set();
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        for (let k = j + 1; k < pts.length; k++) {
+          const p = pts[i], q = pts[j], r = pts[k];
+          const det = (q.x - p.x) * (r.z - p.z) - (r.x - p.x) * (q.z - p.z);
+          if (Math.abs(det) < 1e-6) continue;
+          const a = ((q.y - p.y) * (r.z - p.z) - (r.y - p.y) * (q.z - p.z)) / det;
+          const b = ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)) / det;
+          const c = p.y - a * p.x - b * p.z;
+          if (!pts.every((m) => m.y <= a * m.x + b * m.z + c + 1e-6)) continue;
+          const key = [a, b, c].map((v) => Math.round(v * 1e6)).join();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          list.push([a, b, c]);
+        }
+      }
+    }
+  }
+  cornerCache.set(room, { ch: room.cornerHeights, height: room.height, outline: room.outline, width: room.width, depth: room.depth, list });
+  return list;
+}
+
+// The height (cm) of the top of corner `corner` (the ceiling right at it).
+export function cornerTop(room, corner) {
+  const c = roomOutline(room).find((v) => v.id === corner);
+  return c ? ceilingAt(room, +c.x, +c.z) : dimOf(room?.height);
+}
+
+// The ceiling's height (cm) over room point (x, z).
+export function ceilingAt(room, x, z) {
+  let c = dimOf(room?.height);
+  for (const s of roomSlopes(room)) {
+    const d = Math.max(0, (x - s.a.x) * s.nx + (z - s.a.z) * s.nz);
+    c = Math.min(c, s.low + d * s.k);
+  }
+  for (const q of roomCornerPlanes(room)) c = Math.min(c, q[0] * x + q[1] * z + q[2]);
+  for (const d of roomDrops(room)) {
+    if (x >= d.x0 - 1e-6 && x <= d.x1 + 1e-6 && z >= d.z0 - 1e-6 && z <= d.z1 + 1e-6) c = Math.min(c, d.low);
+  }
+  return c;
+}
+
+// True when the ceiling is not one flat height: sloped parts or 下がり天井 boxes.
+export function shapedCeiling(room) {
+  return roomSlopes(room).length > 0 || roomDrops(room).length > 0 || roomCornerPlanes(room).length > 0;
+}
+
+// The lowest the ceiling comes over f's footprint (at x, z, turned by rotation): the least at its four corners (the
+// ceiling is the least of planes, so over a rectangle it is lowest at a corner).
+export function ceilingOver(room, f, x = f?.x, z = f?.z, rotation = f?.rotation) {
+  if (!shapedCeiling(room)) return dimOf(room?.height);
+  const pts = footprintCorners(f, +x || 0, +z || 0, rotation);
+  let c = Math.min(...pts.map((p) => ceilingAt(room, p.x, p.z)));
+  // a 下がり天井 box may hang over the middle of the footprint without being over a corner
+  for (const d of roomDrops(room)) if (polyMeetsBox(pts, d)) c = Math.min(c, d.low);
+  return c;
+}
+
+// True when convex polygon pts (room cm) and box { x0, x1, z0, z1 } overlap by more than 0.05 cm (separating axes).
+export function polyMeetsBox(pts, b, gap = 0.05) {
+  const axes = [{ x: 1, z: 0 }, { x: 0, z: 1 }];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[(i + 1) % pts.length];
+    const len = Math.hypot(q.x - p.x, q.z - p.z);
+    if (len > 1e-9) axes.push({ x: -(q.z - p.z) / len, z: (q.x - p.x) / len });
+  }
+  const box = [{ x: b.x0, z: b.z0 }, { x: b.x1, z: b.z0 }, { x: b.x1, z: b.z1 }, { x: b.x0, z: b.z1 }];
+  for (const a of axes) {
+    const proj = (list) => list.map((v) => v.x * a.x + v.z * a.z);
+    const u = proj(pts), v = proj(box);
+    if (Math.max(...u) <= Math.min(...v) + gap || Math.max(...v) <= Math.min(...u) + gap) return false;
+  }
+  return true;
+}
+
+// True when f's top (its bottom: on the floor, lifted by y, on a top or in a compartment, plus its height) is more
+// than 0.05 cm above the ceiling over it. `pose` ({ x, z, rotation, y }) puts it elsewhere (a drag).
+export function hitsCeiling(f, room, byId, pose = null) {
+  if (!f || !room) return false;
+  const p = { ...f, ...(pose || {}) };
+  const y = pose && finite(pose.y) ? pose.y : effectiveY(f, byId);
+  return y + dimOf(f.height) > ceilingOver(room, p) + 0.05;
+}
+
+// The pieces of the room (list) that hit the ceiling.
+export function ceilingHits(room, list) {
+  const pieces = (list || []).filter((f) => f && f.roomId === room?.id);
+  const byId = new Map(pieces.map((o) => [o.id, o]));
+  return pieces.filter((f) => hitsCeiling(f, room, byId));
+}
+
+// ------------------------------------------------------- 下がり天井 (design 2026-11-18)
+// rooms.drops: [{ id, x, z, width, depth, low }]: a box hanging from the ceiling, seen from above a rectangle along the
+// room's axes, centred at (x, z) room cm, `width` × `depth` cm; its underside `low` cm above the floor. The ceiling
+// there is no higher than `low` (as the slopes, the least wins). A box outside the room's bounds is moved in.
+
+export const DROP_LIMITS = deepFreeze({ sizeMin: 10, sizeMax: 2000, lowMin: 30, max: 10 });
+
+// Stored boxes repaired: entries with an id (the first of each), finite numbers, sizes within DROP_LIMITS and low at
+// least lowMin; the first `max`; null when none is left.
+export function normalizeDrops(raw) {
+  if (!Array.isArray(raw)) return null;
+  const L = DROP_LIMITS;
+  const ids = new Set();
+  const out = [];
+  for (const d of raw) {
+    if (out.length >= L.max) break;
+    if (!d || typeof d !== 'object' || typeof d.id !== 'string' || !d.id || ids.has(d.id)) continue;
+    const v = ['x', 'z', 'width', 'depth', 'low'].map((k) => +d[k]);
+    if (!v.every(Number.isFinite)) continue;
+    const [x, z, width, depth, low] = v;
+    if (width < L.sizeMin || width > L.sizeMax || depth < L.sizeMin || depth > L.sizeMax || low < L.lowMin) continue;
+    ids.add(d.id);
+    out.push({ id: d.id, x: round6(x), z: round6(z), width: round6(width), depth: round6(depth), low: round6(low) });
+  }
+  return out.length ? out : null;
+}
+
+// How much of box x0 … x1, z0 … z1 lies inside `outline`: 'all', 'some' or 'none', from a 5 × 5 grid of points kept
+// 0.5 cm in from its sides (an L-shaped or corner-cut room is not its bounds).
+export function boxInOutline(outline, x0, x1, z0, z1) {
+  let n = 0;
+  for (let i = 0; i < 5; i++) {
+    for (let j = 0; j < 5; j++) {
+      const x = x0 + 0.5 + ((x1 - x0 - 1) * i) / 4, z = z0 + 0.5 + ((z1 - z0 - 1) * j) / 4;
+      if (pointInOutline(outline, x, z)) n++;
+    }
+  }
+  return n === 25 ? 'all' : n ? 'some' : 'none';
+}
+
+const dropCache = new WeakMap();
+// The boxes that lower the ceiling of `room` now (low below its height), each with its sides x0 … x1, z0 … z1 kept
+// inside the room's bounds.
+export function roomDrops(room) {
+  if (!room || typeof room !== 'object' || !Array.isArray(room.drops) || !room.drops.length) return [];
+  const hit = dropCache.get(room);
+  if (hit && hit.drops === room.drops && hit.height === room.height && hit.outline === room.outline
+    && hit.width === room.width && hit.depth === room.depth) return hit.list;
+  const H = dimOf(room.height);
+  const b = outlineBounds(roomOutline(room));
+  const list = [];
+  for (const d of normalizeDrops(room.drops) || []) {
+    if (d.low >= H) continue;
+    const x0 = Math.max(b.x0, d.x - d.width / 2), x1 = Math.min(b.x1, d.x + d.width / 2);
+    const z0 = Math.max(b.z0, d.z - d.depth / 2), z1 = Math.min(b.z1, d.z + d.depth / 2);
+    if (x1 - x0 < 1 || z1 - z0 < 1) continue;
+    if (boxInOutline(roomOutline(room), x0, x1, z0, z1) === 'none') continue;
+    list.push({ ...d, x0, x1, z0, z1 });
+  }
+  dropCache.set(room, { drops: room.drops, height: room.height, outline: room.outline, width: room.width, depth: room.depth, list });
+  return list;
+}
+
+// Why box d cannot be saved in this room (Japanese), or null.
+// strict (a box being placed or changed): one partly outside the room is refused too; a stored one (moved by a new
+// shape) may stick out, and is drawn up to the bounds.
+export function dropProblem(room, d, { strict = false } = {}) {
+  const L = DROP_LIMITS;
+  const H = dimOf(room?.height);
+  if (!d || typeof d !== 'object' || typeof d.id !== 'string' || !d.id) return '下がり天井のデータが正しくありません';
+  const v = ['x', 'z', 'width', 'depth', 'low'].map((k) => +d[k]);
+  if (!v.every(Number.isFinite)) return '数字で入力してください';
+  const [x, z, width, depth, low] = v;
+  if (width < L.sizeMin || width > L.sizeMax) return `横幅は${L.sizeMin}〜${L.sizeMax}cmで入力してください`;
+  if (depth < L.sizeMin || depth > L.sizeMax) return `奥行きは${L.sizeMin}〜${L.sizeMax}cmで入力してください`;
+  const hi = Math.max(L.lowMin, Math.floor(H - 1));
+  if (low < L.lowMin || low > hi) return `下がり天井の下の高さは${L.lowMin}〜${hi}cmで入力してください`;
+  const b = outlineBounds(roomOutline(room));
+  if (x + width / 2 <= b.x0 || x - width / 2 >= b.x1 || z + depth / 2 <= b.z0 || z - depth / 2 >= b.z1) return '部屋の外になります。位置を直してください';
+  const x0 = Math.max(b.x0, x - width / 2), x1 = Math.min(b.x1, x + width / 2);
+  const z0 = Math.max(b.z0, z - depth / 2), z1 = Math.min(b.z1, z + depth / 2);
+  if (x1 - x0 < 1 || z1 - z0 < 1) return '部屋の外になります。位置を直してください';
+  const inside = boxInOutline(roomOutline(room), x0, x1, z0, z1);
+  if (inside === 'none') return '部屋の外になります。位置を直してください';
+  if (strict && inside === 'some') return '部屋からはみ出しています。位置か大きさを直してください';
+  return null;
+}
+
+// A new id: `d` and five of [a-z0-9], one the list does not use.
+export function newDropId(list, rand = Math.random) {
+  const taken = new Set((Array.isArray(list) ? list : []).map((d) => d?.id));
+  const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  for (let n = 0; n < 1000; n++) {
+    let id = 'd';
+    for (let i = 0; i < 5; i++) id += abc[Math.min(abc.length - 1, Math.floor(rand() * abc.length))];
+    if (!taken.has(id)) return id;
+  }
+  let k = taken.size;
+  while (taken.has(`d${k}`)) k += 1;
+  return `d${k}`;
+}
+
+// A new box: 90 × 90 cm (no more than half the room) in the middle of the room, 30 cm under the ceiling (no lower
+// than lowMin); null when the room is too low for one.
+export function defaultDrop(room, { rand } = {}) {
+  const H = dimOf(room?.height);
+  const b = outlineBounds(roomOutline(room));
+  const low = Math.max(DROP_LIMITS.lowMin, H - 30);
+  if (low > H - 1) return null;
+  const width = round6(Math.max(DROP_LIMITS.sizeMin, Math.min(90, (b.x1 - b.x0) / 2)));
+  const depth = round6(Math.max(DROP_LIMITS.sizeMin, Math.min(90, (b.z1 - b.z0) / 2)));
+  const outline = roomOutline(room);
+  // the middle of the bounds, else (an L-shaped room's notch) the first spot on a 10 × 10 grid that lies wholly inside
+  let x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2;
+  if (boxInOutline(outline, x - width / 2, x + width / 2, z - depth / 2, z + depth / 2) !== 'all') {
+    let best = null;
+    for (let i = 0; i <= 10 && !best; i++) {
+      for (let j = 0; j <= 10 && !best; j++) {
+        const cx = b.x0 + width / 2 + ((b.x1 - b.x0 - width) * i) / 10, cz = b.z0 + depth / 2 + ((b.z1 - b.z0 - depth) * j) / 10;
+        if (boxInOutline(outline, cx - width / 2, cx + width / 2, cz - depth / 2, cz + depth / 2) === 'all') best = [cx, cz];
+      }
+    }
+    if (best) [x, z] = best;
+  }
+  return { id: newDropId(room?.drops, rand), x: round6(x), z: round6(z), width, depth, low };
+}
+
+// The least height a room with these boxes may have (each low at most floor(height − 1)); 0 with none.
+export function dropHeightMin(drops) {
+  const lows = (Array.isArray(drops) ? drops : []).map((v) => +v?.low).filter(Number.isFinite);
+  return lows.length ? Math.ceil(Math.max(...lows)) + 1 : 0;
+}
+
+// The boxes after the room takes `outline`: each moved in where the new bounds cut it, one with nothing left inside
+// them dropped.
+export function dropsAfterReshape(room, outline) {
+  const list = normalizeDrops(room?.drops);
+  if (!list) return room?.drops == null ? undefined : [];
+  const b = outlineBounds(outline);
+  const out = [];
+  for (const d of list) {
+    const x0 = Math.max(b.x0, d.x - d.width / 2), x1 = Math.min(b.x1, d.x + d.width / 2);
+    const z0 = Math.max(b.z0, d.z - d.depth / 2), z1 = Math.min(b.z1, d.z + d.depth / 2);
+    if (x1 - x0 < DROP_LIMITS.sizeMin || z1 - z0 < DROP_LIMITS.sizeMin) continue;
+    if (boxInOutline(outline, x0, x1, z0, z1) === 'none') continue;
+    out.push({ ...d, x: round6((x0 + x1) / 2), z: round6((z0 + z1) / 2), width: round6(x1 - x0), depth: round6(z1 - z0) });
+  }
+  return out;
+}
+
+// A slope's angle in degrees (0.1), with the room's height.
+export function slopeAngle(room, slope) {
+  const rise = dimOf(room?.height) - (+slope?.low || 0);
+  return Math.round((Math.atan2(Math.max(0, rise), Math.max(1e-9, +slope?.run || 0)) * 180) / Math.PI * 10) / 10;
+}
+
+// The slopes after the room takes `outline`: those on a wall that is still there and can still slope; a new wall on
+// the line of a sloped wall (same direction, within 1e-6: a wall split by 角を足す) takes its slope.
+export function slopesAfterReshape(room, outline) {
+  const before = new Map(wallsOf(roomOutline(room)).map((w) => [w.id, w]));
+  const own = new Map((normalizeSlopes(room?.slopes, roomOutline(room)) || []).map((s) => [s.wall, s]));
+  const out = [];
+  for (const w of wallsOf(outline)) {
+    let s = own.get(w.id) ?? null;
+    if (!s) {
+      for (const [id, t] of own) {
+        const v = before.get(id);
+        if (!v || before.has(w.id)) continue;
+        const sameDir = Math.abs(v.ux - w.ux) < 1e-6 && Math.abs(v.uz - w.uz) < 1e-6;
+        const onLine = Math.abs((w.a.x - v.a.x) * v.nx + (w.a.z - v.a.z) * v.nz) < 1e-6;
+        if (sameDir && onLine) {
+          s = t;
+          break;
+        }
+      }
+    }
+    if (s && slopeWallOk(outline, w.id)) out.push({ wall: w.id, low: s.low, run: s.run });
+  }
+  return out;
+}
+
+// The slope 天井を斜めに starts a wall with: 壁ぎわの高さ half the room's height (at least 30), 斜めの幅 where the
+// slope rises at 40° (to 10 cm), at most 80% of how far the room reaches in from that wall (rounded down to 10 cm).
+export function defaultSlope(room, wallId) {
+  const outline = roomOutline(room);
+  const w = wallsOf(outline).find((v) => v.id === wallId);
+  const H = dimOf(room?.height);
+  const low = Math.min(Math.max(SLOPE_LIMITS.lowMin, Math.round(H / 2)), Math.max(SLOPE_LIMITS.lowMin, Math.floor(H - 1)));
+  const reach = w ? Math.max(...outline.map((p) => (p.x - w.a.x) * w.nx + (p.z - w.a.z) * w.nz)) : 0;
+  const ideal = Math.round((H - low) / Math.tan((40 * Math.PI) / 180) / 10) * 10;
+  const run = clamp(Math.min(ideal, Math.floor((0.8 * reach) / 10) * 10), SLOPE_LIMITS.runMin, SLOPE_LIMITS.runMax);
+  return { low, run };
+}
+
+// この壁の高さ (design 2026-11-19): wall `wallId` made `height` cm high. At or above the room's height the wall is as
+// high as the flat ceiling (null: no slope); lower, the ceiling slopes from it: its own 斜めの幅 kept when it has a
+// slope, else across the room, to the farthest point from the wall (a shed roof).
+export function wallHeightSlope(room, wallId, height) {
+  const H = dimOf(room?.height);
+  if (!(height < H)) return null;
+  const outline = roomOutline(room);
+  const had = (normalizeSlopes(room?.slopes, outline) ?? []).find((v) => v.wall === wallId);
+  const run = had ? had.run : clamp(Math.floor(wallReach(outline, wallId)), SLOPE_LIMITS.runMin, SLOPE_LIMITS.runMax);
+  return { low: height, run };
+}
+
+// The part of the floor under a slope's slanted ceiling (within `run` of its wall's line): the outline cut there, in
+// its order ([] when the wall is not in it).
+export function slopeArea(outline, slope) {
+  const w = Array.isArray(outline) ? wallsOf(outline).find((v) => v.id === slope?.wall) : null;
+  if (!w) return [];
+  const g = (p) => (+slope.run || 0) - ((p.x - w.a.x) * w.nx + (p.z - w.a.z) * w.nz);
+  const out = [];
+  for (let i = 0; i < outline.length; i++) {
+    const p = outline[i];
+    const q = outline[(i + 1) % outline.length];
+    const gp = g(p);
+    const gq = g(q);
+    if (gp >= 0) out.push({ x: p.x, z: p.z });
+    if ((gp > 0 && gq < 0) || (gp < 0 && gq > 0)) {
+      const t = gp / (gp - gq);
+      out.push({ x: round6(p.x + t * (q.x - p.x)), z: round6(p.z + t * (q.z - p.z)) });
+    }
+  }
+  return out.length >= 3 ? out : [];
+}
+
+// The slopes of a ceiling template over the room as it is: 'one' (屋根裏・片側が斜め) slopes the wall facing the front
+// exactly, farthest back; 'two' (両側) that one and the wall facing the back exactly, farthest front. { slopes } or
+// { error } (Japanese).
+export function atticSlopes(room, kind) {
+  const outline = roomOutline(room);
+  const H = dimOf(room?.height);
+  const ws = wallsOf(outline);
+  const facing = (nz) => ws.filter((w) => Math.abs(w.nx) < 1e-9 && Math.abs(w.nz - nz) < 1e-9 && slopeWallOk(outline, w.id))
+    .sort((p, q) => (nz > 0 ? p.a.z - q.a.z : q.a.z - p.a.z) || q.length - p.length)[0] ?? null;
+  const back = facing(1);
+  const front = kind === 'two' ? facing(-1) : null;
+  const fail = { error: 'この形では屋根裏のひな形を使えません。' };
+  if (!back || (kind === 'two' && !front)) return fail;
+  const b = outlineBounds(outline);
+  const D = b.z1 - b.z0;
+  const low = Math.max(SLOPE_LIMITS.lowMin, Math.round(H / 2));
+  if (low >= H) return fail;
+  const ideal = Math.round((H - low) / Math.tan((40 * Math.PI) / 180) / 10) * 10;
+  const cap = Math.floor(((kind === 'two' ? 0.45 : 0.8) * D) / 10) * 10;
+  const run = clamp(Math.min(ideal, cap), SLOPE_LIMITS.runMin, SLOPE_LIMITS.runMax);
+  const walls = kind === 'two' ? [back.id, front.id] : [back.id];
+  return { slopes: outline.filter((c) => walls.includes(c.id)).map((c) => ({ wall: c.id, low, run })) };
 }
 
 // ----------------------------------------------------------------------- on top of other furniture
@@ -2487,11 +3121,13 @@ export function holdingCells(support) {
 }
 
 // The room a box has in `cell` (a computeCells cell of `support`), in the support's frame: the cell's inner width and
-// depth, less 2 cm in front of a door and 5 cm in front of a slide; its floor y0 and the height above it, less 23 cm
+// depth, less 2 cm in front of a door and 5 cm in front of a slide (at least the preset's `keepFront` in any cell: the
+// カバー付きハンガーラック's front panel); its floor y0 and the height above it, less 23 cm
 // under a hanger rail, and up to the lowest fixed shelf board behind a ガラスの引き戸 (glassBoardsOf) (never below
 // nothing, for a very shallow or low cell).
 export function cellSpace(support, cell) {
-  const front = has(KEEP_FRONT, cell.kind) ? KEEP_FRONT[cell.kind] : 0;
+  const keep = presetOf(support).keepFront;
+  const front = Math.max(has(KEEP_FRONT, cell.kind) ? KEEP_FRONT[cell.kind] : 0, finite(keep) ? keep : 0);
   const top = has(KEEP_TOP, cell.kind) ? KEEP_TOP[cell.kind] : 0;
   const boards = glassBoardsOf(support, cell);   // behind glass 引き戸: under the lowest fixed shelf board
   const y1 = boards.length ? boards[0].y0 : cell.y1;
@@ -3191,6 +3827,67 @@ export function validateRoom(room) {
     const problem = outlineProblem(room.outline);
     if (problem) errors.push(problem);
   }
+  if (room.slopes != null && !errors.length) {
+    if (!Array.isArray(room.slopes)) errors.push('斜めの天井のデータが正しくありません');
+    else {
+      const walls = new Set();
+      // the bound slopeProblem keeps (low ≤ floor(height − 1)), told as the height's fault
+      const need = slopeHeightMin(room.slopes);
+      if (room.height < need) {
+        const low = Math.max(...room.slopes.map((v) => +v?.low).filter(finite));
+        errors.push(`斜めの天井の壁ぎわの高さが${formatCm(low)}cmなので、天井の高さは${formatCm(need)}cm以上にしてください`);
+      } else {
+        for (const v of room.slopes) {
+          const problem = walls.has(v?.wall) ? '1つの壁に斜めの天井は1つまでです' : slopeProblem(room, v);
+          walls.add(v?.wall);
+          if (problem) {
+            errors.push(problem);
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (room.cornerHeights != null && !errors.length) {
+    if (!Array.isArray(room.cornerHeights)) errors.push('角の高さのデータが正しくありません');
+    else {
+      const need = cornerHeightMin(room.cornerHeights);
+      if (room.height < need) {
+        const hi = Math.max(...room.cornerHeights.map((v) => +v?.height).filter(finite));
+        errors.push(`角の高さが${formatCm(hi)}cmなので、天井の高さは${formatCm(need)}cm以上にしてください`);
+      } else {
+        const seen = new Set();
+        for (const v of room.cornerHeights) {
+          const problem = seen.has(v?.corner) ? '1つの角に高さは1つまでです' : cornerHeightProblem(room, v?.corner, v?.height);
+          seen.add(v?.corner);
+          if (problem) {
+            errors.push(problem);
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (room.drops != null && !errors.length) {
+    if (!Array.isArray(room.drops) || room.drops.length > DROP_LIMITS.max) errors.push('下がり天井のデータが正しくありません');
+    else {
+      const need = dropHeightMin(room.drops);
+      if (room.height < need) {
+        const low = Math.max(...room.drops.map((v) => +v?.low).filter(finite));
+        errors.push(`下がり天井の下の高さが${formatCm(low)}cmなので、天井の高さは${formatCm(need)}cm以上にしてください`);
+      } else {
+        const ids = new Set();
+        for (const v of room.drops) {
+          const problem = ids.has(v?.id) ? '下がり天井のデータが正しくありません' : dropProblem(room, v);
+          ids.add(v?.id);
+          if (problem) {
+            errors.push(problem);
+            break;
+          }
+        }
+      }
+    }
+  }
   return errors;
 }
 
@@ -3265,6 +3962,15 @@ export function normalizeRecord(collection, data) {
     if (openings.length) d.openings = openings;
     else delete d.openings;
     d.height = numberOf(d.height, def.height, LIMITS.roomHeightMin, LIMITS.roomHeightMax);
+    const slopes = normalizeSlopes(d.slopes, roomOutline(d));
+    if (slopes) d.slopes = slopes;
+    else delete d.slopes;
+    const cornerHeights = normalizeCornerHeights(d.cornerHeights, roomOutline(d));
+    if (cornerHeights) d.cornerHeights = cornerHeights;
+    else delete d.cornerHeights;
+    const drops = normalizeDrops(d.drops);
+    if (drops) d.drops = drops;
+    else delete d.drops;
     if (!has(FLOORS, d.floor)) d.floor = def.floor;
     if (!HEX_COLOR.test(String(d.wall ?? ''))) d.wall = def.wall;
     d.order = numberOf(d.order, 0);
@@ -4489,6 +5195,7 @@ export function wagonLook(f) {
 export function lookOf(f) {
   const look = presetOf(f).look ?? null;
   if (look === 'slidefront') return slideFront(f) ? look : null;
+  if (look === 'corner') return cornerArm(f) ? look : null;          // a corner rack off its rule: a plain rack
   return look === 'side' || look === 'laundry' ? (wagonLook(f)?.look ?? null) : look;
 }
 

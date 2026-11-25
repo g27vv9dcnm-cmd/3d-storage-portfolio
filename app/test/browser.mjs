@@ -78,6 +78,14 @@ export async function sampleShaped(kind) {
   return seed;
 }
 
+// The sample room with sloped ceilings (design 2026-11-11), by default 屋根裏（片側が斜め）over its back wall: 120 cm
+// at the wall, the flat 240 cm from 140 cm in (the 本棚 and the 押し入れ reach above it there).
+export async function sampleSloped(slopes = [{ wall: 'back', low: 120, run: 140 }], kind = null) {
+  const seed = kind ? await sampleShaped(kind) : structuredClone(await loadSample());
+  seed.rooms['sample-room'].slopes = slopes;
+  return seed;
+}
+
 // A box-like preset for launchApp({ extraPresets: TESTCASE }): added onto the selected piece, holds nothing itself.
 export const TESTCASE = {
   testcase: {

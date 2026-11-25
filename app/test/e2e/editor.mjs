@@ -6,7 +6,7 @@
 //   node test/e2e/editor.mjs layout keys   only the named ones
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { launchApp, waitForReady, screenshot, sleep, loadSample, sampleWithCase, sampleInCloset, sampleShaped, TESTCASE, OUT_DIR } from '../browser.mjs';
+import { launchApp, waitForReady, screenshot, sleep, loadSample, sampleWithCase, sampleInCloset, sampleShaped, sampleSloped, TESTCASE, OUT_DIR } from '../browser.mjs';
 import { addPreset, openCatalog, closeCatalog, CATALOG } from './catalog-lib.mjs';
 import { touchDrag, mouseDrag } from '../scene/drag.mjs';
 
@@ -88,6 +88,8 @@ async function editMode(page, { tap = false } = {}) {
 
 async function pick(page, id, { tap = false } = {}) {
   const row = page.locator(`.ed-frow[data-fid="${id}"]`);
+  // the list of pieces is in 家具 (design 2026-11-19)
+  if (await page.evaluate(() => window.__shimai.editor.debugInfo().part) === 'room') await editPart(page, 'furniture', { tap });
   if (tap) await row.tap();
   else await row.click();
   return until(page, (fid) => window.__shimai.editor.debugInfo().furnitureId === fid
@@ -599,6 +601,7 @@ async function rooms() {
   const app = await launchApp();
   const { page } = app;
   await editMode(page);
+  await editPart(page, 'room');
   await page.click('[data-act="add-room"]');
   check('部屋を追加 adds a room and opens it', await until(page, () => {
     const s = window.__shimai.getState();
@@ -630,6 +633,7 @@ async function rooms() {
   check('the chest sits at the right wall', await poll(async () => near((await gapsOf(page, fid)).right, 0, 0.6)), await gapsOf(page, fid));
   await page.click('.ed-back');
   check('the back button returns to the room', await until(page, () => window.__shimai.editor.debugInfo().view === 'room'));
+  await editPart(page, 'room');
   await type(roomField(page, '横幅（cm）'), '300');
   const asked = await dialog(page);
   check('a narrower room asks before it moves the chest', asked?.title === '部屋の横幅を300cmにしますか？' && asked.buttons.includes('300cmにする'), asked);
@@ -1078,6 +1082,7 @@ async function ontop() {
   await until(page4, () => window.__shimai.editor.debugInfo().furnitureId === 'f-chest');
   await page4.click('.ed-back');
   await until(page4, () => window.__shimai.editor.debugInfo().view === 'room');
+  await editPart(page4, 'room');
   await type(roomField(page4, '天井の高さ（cm）'), '125');
   check('…entering that ceiling height again puts it on the floor', await waitF(page4, 'f-case', (f) => f.restsOn === null));
   check('…and says so', await toastShown(page4, '天井が低くなったため、「電池ケース」を床に下ろしました。'));
@@ -1702,7 +1707,19 @@ const lengthsCover = (page) => page.evaluate(() => {
   });
   return out;
 });
+// 家具 / 部屋 (design 2026-11-19): the room view's switch; 形を直す and the room's settings are in 部屋.
+async function editPart(page, which, { tap = false } = {}) {
+  const b = page.locator(`.ed-roomview [data-act="edit-part"] [data-value="${which}"]`);
+  if (await b.getAttribute('aria-pressed') !== 'true') {
+    if (tap) await b.tap();
+    else await b.click();
+  }
+  return until(page, (w) => window.__shimai.editor.debugInfo().part === w
+    && document.querySelector('.ed-roomview').dataset.part === w, which);
+}
+
 async function openShape(page, { tap = false } = {}) {
+  await editPart(page, 'room', { tap });
   const b = page.locator('.ed-roomview [data-act="edit-shape"]');
   if (tap) await b.tap();
   else await b.click();
@@ -1753,6 +1770,7 @@ async function shape() {
   const at = r1.titles.indexOf('部屋の形');
   check('部屋の形 sits between この部屋の家具 and 部屋の設定', at > 0 && r1.titles[at - 1] === 'この部屋の家具' && r1.titles[at + 1] === '部屋の設定', r1.titles);
   check('…its picture, 長方形 · 横幅360cm・奥行き270cm and 形を直す', r1.mini && r1.line === '長方形 · 横幅360cm・奥行き270cm' && r1.button === '形を直す', r1);
+  check('部屋 shows the room\'s settings', await editPart(page, 'room'));
   check('a room without a shape keeps its 横幅 and 奥行き fields', await roomField(page, '横幅（cm）').isVisible()
     && await roomField(page, '奥行き（cm）').isVisible() && await page.locator('.ed-roomview .ed-roomsize').isHidden());
 
@@ -1760,7 +1778,7 @@ async function shape() {
   check('形を直す opens the shape view', await openShape(page));
   const s1 = await shapeNow(page);
   check('…部屋の形, 角 4 · 全体 横幅360cm・奥行き270cm and how it works', s1.title === '部屋の形'
-    && s1.sub === '角 4 · 全体 横幅360cm・奥行き270cm' && s1.lead === '角をドラッグして動かせます。壁や角を押すと、長さや角度を数字で直せます。', s1);
+    && s1.sub === '角 4 · 全体 横幅360cm・奥行き270cm' && s1.lead === '角をドラッグして動かせます。壁を押すと押し出し、角を押すと斜めに切れます。長さや角度は数字でも直せます。', s1);
   check('…the figure seen from above, 手前 below it', s1.role === 'group' && s1.figure === '上から見た部屋の形' && s1.front === '手前', s1);
   check('…corners and walls are buttons numbered from the first corner',
     s1.corners.join('|') === '角1、角度90°|角2、角度90°|角3、角度90°|角4、角度90°'
@@ -2252,6 +2270,7 @@ async function shapephone() {
         check(`${tag}: edit mode by tap`, await editMode(page, { tap: true }));
         await page.evaluate(() => window.__shimai.ui.setSheet?.('full'));
         await sleep(500);
+        await editPart(page, 'room', { tap: true });
         const edit = page.locator('.ed-roomview [data-act="edit-shape"]');
         await edit.scrollIntoViewIfNeeded();
         const eb = await edit.boundingBox();
@@ -2897,7 +2916,7 @@ async function openings() {
   p = await openPanel(page);
   check('…listed and picked: 開き戸（内開き・左吊元） / 左から140cm · 幅80cm', p.rows.join('|') === '片開き戸（内開き・左吊元） / 左から140cm · 幅80cm *' && p.none === '', p);
   check('…its fields: 左からの距離, 幅, 高さ (no 床からの高さ), 開く向き 内開き, 吊元 左, このドアを消す', p.edit === '片開き戸'
-    && p.fields.join('|') === 'ドアの種類|左からの距離|幅|高さ|開く向き|吊元（ちょうつがいの側）' && p.swing === '内開き' && p.hinge === '左' && p.remove === 'このドアを消す', p);
+    && p.fields.join('|') === 'ドアの種類|動かす|左からの距離|幅|高さ|開く向き|吊元（ちょうつがいの側）' && p.swing === '内開き' && p.hinge === '左' && p.remove === 'このドアを消す', p);
   check('…the focus is on its row', await page.evaluate(() => document.activeElement?.classList.contains('ed-open-row')));
   check('…values 140, 80, 200', await shapeField(page, OFFSET).inputValue() === '140' && await shapeField(page, WIDTH).inputValue() === '80'
     && await shapeField(page, HEIGHT).inputValue() === '200');
@@ -2958,7 +2977,7 @@ async function openings() {
   p = await openPanel(page);
   check('…listed from the left, the window picked: 腰窓 / 左から97.5cm · 幅165cm, then the door',
     p.rows.join('|') === '腰窓（引き違い） / 左から97.5cm · 幅165cm *|片開き戸（内開き・右吊元） / 左から270cm · 幅80cm', p.rows);
-  check('…its fields: 左からの距離, 幅, 高さ, 床からの高さ, この窓を消す', p.edit === '腰窓' && p.fields.join('|') === '窓の種類|左からの距離|幅|高さ|床からの高さ|開け方'
+  check('…its fields: 左からの距離, 幅, 高さ, 床からの高さ, この窓を消す', p.edit === '腰窓' && p.fields.join('|') === '窓の種類|動かす|左からの距離|幅|高さ|床からの高さ|開け方'
     && p.remove === 'この窓を消す' && await shapeField(page, SILL).inputValue() === '90', p);
   plan = await planOpenings(page);
   check('…the figure draws both, the window picked with its pane', plan.length === 2
@@ -3091,7 +3110,8 @@ async function openings() {
           fonts: [...document.querySelectorAll('.ed-shape-wall .ed-input')].filter(visible).map((el) => parseFloat(getComputedStyle(el).fontSize)) };
       });
       check(`phone ${scheme}: every button and field of the panel is 44 px, 16 px text in the fields, nothing sideways`,
-        lay.small.length === 0 && lay.sideways === 0 && lay.fonts.length === 4 && lay.fonts.every((f) => f >= 16), lay);
+        lay.small.length === 0 && lay.sideways === 0 && lay.fonts.length >= 5 && // (4 of the door, 天井の高さ, and more below)
+        lay.fonts.every((f) => f >= 16), lay);
       await page3.locator('.ed-shapeview .ed-open').scrollIntoViewIfNeeded();
       await screenshot(page3, `editor-openings-phone-${scheme}`);
       await page3.locator('.ed-shapeview .ed-plan').scrollIntoViewIfNeeded();
@@ -3115,6 +3135,7 @@ async function openings() {
     await settleScene(page4);
     check('low: edit mode, the room view counts ドア1・窓1', await editMode(page4)
       && await until(page4, () => document.querySelector('.ed-roomview .ed-shape-openings')?.textContent.includes('ドア1・窓1')));
+    await editPart(page4, 'room');
     const ceil = roomField(page4, '天井の高さ（cm）');
     await type(ceil, '170');
     check('low: 天井の高さ 170 is saved, the list of doors and windows is not touched',
@@ -3177,9 +3198,831 @@ async function openings() {
   return null;
 }
 
+// ------------------------------------------------------------------ 壁を押し出す・角を斜めに切る (design 2026-11-15)
+
+const knobAt = async (page, key) => {
+  const r = await page.locator(`.ed-shapeview .ed-plan [data-knob="${key}"]`).boundingBox();
+  return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+};
+const editNow = (page) => page.evaluate(() => {
+  const v = document.querySelector('.ed-shapeview');
+  const shown = (n) => !!n && !n.closest('[hidden]') && n.getClientRects().length > 0;
+  return {
+    push: shown(v.querySelector('.ed-shape-push')), cut: shown(v.querySelector('.ed-shape-cut')),
+    knobs: [...v.querySelectorAll('.ed-plan [data-knob]')].map((b) => b.dataset.knob).join(','),
+    ghost: !!v.querySelector('.ed-plan-ghost')?.getAttribute('points'),
+    applyOff: [...v.querySelectorAll('[data-act$="-apply"]')].filter(shown).map((b) => b.getAttribute('aria-disabled') === 'true')[0] ?? null,
+    msg: [...v.querySelectorAll('.ed-shape-msg')].filter(shown).map((n) => n.textContent).join(''),
+  };
+});
+const areaOf = (o) => { let s = 0; o.forEach((a, i) => { const b = o[(i + 1) % o.length]; s += a.x * b.z - b.x * a.z; }); return s / 2; };
+
+async function pushcut() {
+  const app = await launchApp();
+  const { page } = app;
+  await settleScene(page);
+  check('edit mode', await editMode(page));
+  check('形を直す opens the shape view', await openShape(page));
+  const w0 = await writes(page);
+
+  // 1. A wall picked: 壁を押し出す with its middle third, five knobs, nothing to save yet.
+  await wallAt(page, 1).click();
+  const e1 = await editNow(page);
+  check('壁1: 壁を押し出す, knobs w1 w2 p e1 e2, この形にする off', e1.push && !e1.cut && e1.knobs === 'w1,w2,p,e1,e2' && e1.applyOff === true && !e1.ghost, e1);
+  check('…壁の始まりから 120, 幅 120, ① 0, ② 0', await shapeField(page, '壁の始まりから（cm）').inputValue() === '120'
+    && await shapeField(page, '押し出す幅（cm）').inputValue() === '120' && await shapeField(page, '①側の出す長さ（cm）').inputValue() === '0'
+    && await shapeField(page, '②側の出す長さ（cm）').inputValue() === '0');
+
+  // 2. ② dragged out (up the figure for the back wall): a slanted part, shown over the room as it is, not saved.
+  const k2 = await knobAt(page, 'e2');
+  await page.mouse.move(k2.x, k2.y);
+  await page.mouse.down();
+  await page.mouse.move(k2.x, k2.y - 25, { steps: 6 });
+  await page.mouse.move(k2.x, k2.y - 50, { steps: 6 });
+  await page.mouse.up();
+  const d2 = Number(await shapeField(page, '②側の出す長さ（cm）').inputValue());
+  const e2 = await editNow(page);
+  check('…② only: ② > 0, ① 0, a multiple of 5', d2 > 0 && d2 % 5 === 0 && await shapeField(page, '①側の出す長さ（cm）').inputValue() === '0', d2);
+  check('…the room as it is stays as a dashed line, この形にする on, nothing saved', e2.ghost && e2.applyOff === false
+    && await writes(page) === w0 && (await outlineOf(page)) === null, e2);
+  await screenshot(page, 'editor-pushcut-slant');
+
+  // 3. Another wall tapped while it waits: the change stays and says what to do.
+  await wallAt(page, 3).click({ force: true });
+  const e3 = await editNow(page);
+  check('another wall while it waits: 「この形にする」か「やめる」', e3.msg === '形を変えている途中です。「この形にする」か「やめる」を押してください。'
+    && (await shapeNow(page)).panelTitle === '壁1', e3);
+  await page.locator('.ed-shapeview [data-act="add-corner"]').click();
+  check('…角を足す waits too: nothing saved, the same message', (await editNow(page)).msg === e3.msg
+    && await writes(page) === w0 && (await outlineOf(page)) === null);
+
+  // 4. この形にする: saved; the back wall gets a slanted bump.
+  await page.locator('.ed-shapeview [data-act="push-apply"]').click();
+  const slant = pts([[-180, -135], [-60, -135], [60, -135 - d2], [60, -135], [180, -135], [180, 135], [-180, 135]]);
+  check('この形にする saves the slanted bump (7 corners)', await waitOutline(page, slant), await outlineOf(page));
+  check('…the pick is let go', (await shapeNow(page)).panel === null);
+
+  // 5. A corner cut by typing ① only: both sides alike.
+  await page.locator('.ed-shapeview .ed-plan button[data-corner="right"]').click();
+  const c1 = await editNow(page);
+  check('角 right: 角を斜めに切る, one knob', c1.cut && !c1.push && c1.knobs === 'c' && c1.applyOff === true, c1);
+  await type(shapeField(page, '①側の長さ（cm）'), '60');
+  check('…① 60 makes ② 60 too', await shapeField(page, '②側の長さ（cm）').inputValue() === '60');
+  await page.locator('.ed-shapeview [data-act="cut-apply"]').click();
+  const cut = pts([[-180, -135], [-60, -135], [60, -135 - d2], [60, -135], [120, -135], [180, -75], [180, 135], [-180, 135]]);
+  check('…この形にする cuts the corner on a slant', await waitOutline(page, cut), await outlineOf(page));
+  check('…the wall after it keeps its id', (await outlineOf(page)).find((c) => c.x === 180 && c.z === -75)?.id === 'right');
+
+  // 6. The cut knob dragged in, then やめる: nothing changes.
+  await page.locator('.ed-shapeview .ed-plan button[data-corner="left"]').click();
+  const kc = await knobAt(page, 'c');
+  await page.mouse.move(kc.x, kc.y);
+  await page.mouse.down();
+  await page.mouse.move(kc.x + 30, kc.y - 30, { steps: 8 });
+  await page.mouse.up();
+  const c6 = await editNow(page);
+  check('the cut knob dragged inward: both sides alike, shown', c6.ghost
+    && await shapeField(page, '①側の長さ（cm）').inputValue() === await shapeField(page, '②側の長さ（cm）').inputValue()
+    && Number(await shapeField(page, '①側の長さ（cm）').inputValue()) > 0, c6);
+  await page.locator('.ed-shapeview [data-act="cut-cancel"]').click();
+  const c7 = await editNow(page);
+  check('…やめる: the change goes, the corner stays picked', !c7.ghost && c7.cut && await shapeField(page, '①側の長さ（cm）').inputValue() === '0', c7);
+  check('…and nothing was saved', await waitOutline(page, cut));
+
+  // 7. A push that cannot be: the reason, この形にする off. Esc lets it go.
+  await page.locator('.ed-shapeview .ed-plan button[data-wall="front"]').click();
+  await type(shapeField(page, '壁の始まりから（cm）'), '0');
+  await type(shapeField(page, '押し出す幅（cm）'), '360');
+  await type(shapeField(page, '①側の出す長さ（cm）'), '-400');
+  await type(shapeField(page, '②側の出す長さ（cm）'), '-400');
+  const e7 = await editNow(page);
+  check('pushed in past the back wall: the reason, この形にする off', e7.msg === 'この長さにすると、壁が短くなりすぎるか交差するため、できません。' && e7.applyOff === true, e7);
+  await page.locator('.ed-shapeview .ed-plan').focus();
+  await page.keyboard.press('Escape');
+  check('…Esc: the change goes, 壁 stays picked', await poll(async () => {
+    const e = await editNow(page);
+    return e.msg === '' && e.push && await shapeField(page, '①側の出す長さ（cm）').inputValue() === '0';
+  }), await editNow(page));
+
+  // 8. The whole front wall in by 30: a smaller room, no extra corners; the furniture in the way is asked about first.
+  check('…Esc set the part back to the middle third', await shapeField(page, '壁の始まりから（cm）').inputValue() === '120');
+  await type(shapeField(page, '壁の始まりから（cm）'), '0');
+  await type(shapeField(page, '押し出す幅（cm）'), '360');
+  await type(shapeField(page, '①側の出す長さ（cm）'), '-30');
+  await type(shapeField(page, '②側の出す長さ（cm）'), '-30');
+  await page.locator('.ed-shapeview [data-act="push-apply"]').click();
+  const ask = await dialog(page);
+  check('…furniture that would stick out is asked about as for every shape edit', ask?.title === '部屋の形を変えますか？', ask);
+  if (ask) await answer(page, '形を変える');
+  const smaller = pts([[-180, -135], [-60, -135], [60, -135 - d2], [60, -135], [120, -135], [180, -75], [180, 105], [-180, 105]]);
+  check('the whole wall in by 30 keeps 8 corners', await waitOutline(page, smaller), await outlineOf(page));
+
+  // 9. After a reload the room keeps it.
+  await reload(page);
+  check('after a reload the shape is kept', sameCorners(await outlineOf(page), smaller), await outlineOf(page));
+  check('…and its area is the sum of the edits', Math.abs(areaOf(await outlineOf(page)) - (360 * 240 + (120 * d2) / 2 - 1800)) < 0.01);
+  await finish(app);
+  return app;
+}
+
+async function pushcutphone() {
+  const app = await launchApp({ mobile: true, colorScheme: 'dark' });
+  const { page } = app;
+  await settleScene(page);
+  check('edit mode', await editMode(page, { tap: true }));
+  check('形を直す opens the shape view', await openShape(page, { tap: true }));
+  await wallAt(page, 1).tap();
+  const p1 = await editNow(page);
+  check('phone: 壁1 shows 壁を押し出す and its knobs', p1.push && p1.knobs === 'w1,w2,p,e1,e2', p1);
+  const kp = await knobAt(page, 'p');
+  await touchDrag(page, kp, { x: kp.x, y: kp.y - 40 }, { steps: 10 });
+  const d = Number(await shapeField(page, '①側の出す長さ（cm）').inputValue());
+  check('phone: the middle knob pushes both ends alike', d > 0 && await shapeField(page, '②側の出す長さ（cm）').inputValue() === String(d), d);
+  await screenshot(page, 'editor-pushcut-phone');
+  const apply = page.locator('.ed-shapeview [data-act="push-apply"]');
+  await apply.scrollIntoViewIfNeeded();
+  await apply.tap();
+  const bump = pts([[-180, -135], [-60, -135], [-60, -135 - d], [60, -135 - d], [60, -135], [180, -135], [180, 135], [-180, 135]]);
+  check('phone: この形にする saves the bump', await waitOutline(page, bump), await outlineOf(page));
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  check('phone: nothing wider than the screen', wide);
+  await finish(app);
+  return app;
+}
+
+// ------------------------------------------------------------------ 下がり天井 (design 2026-11-18)
+const dropsNow = (page) => page.evaluate(() => (window.__shimai.getState().room?.drops ?? []).map((d) => ({ ...d })));
+const dropField = (page, name) => page.locator('.ed-shapeview .ed-drop-edit').getByLabel(name, { exact: true });
+
+// 家具 / 部屋 (design 2026-11-19): 編集モード opens on 家具 (pieces, 家具を追加; no shape, settings or handles); 部屋 shows
+// the shape and settings, the room's handles, the pieces faint and not picked by a tap; the choice is kept on reload;
+// a piece picked from 家具 goes back to 家具.
+async function parts() {
+  const app = await launchApp();
+  const { page } = app;
+  await settleScene(page);
+  check('edit mode', await editMode(page));
+  const vis = () => page.evaluate(() => {
+    const v = (sel) => { const n = document.querySelector(sel); return !!n && !n.closest('[hidden]'); };
+    return { adder: v('.ed-roomview .ed-cats'), list: v('.ed-roomview .ed-flist'), shape: v('.ed-roomview .ed-shape-sec'),
+      settings: v('.ed-roomview .ed-grid3'), part: window.__shimai.editor.debugInfo().part,
+      handles: window.__shimai.editor.debugInfo().handles };
+  });
+  const v1 = await vis();
+  check('opens on 家具: adder and list, no shape, settings or handles', v1.part === 'furniture' && v1.adder && v1.list
+    && !v1.shape && !v1.settings && !v1.handles, v1);
+  check('…家具 is pressed', await page.locator('[data-act="edit-part"] [data-value="furniture"]').getAttribute('aria-pressed') === 'true');
+  check('部屋', await editPart(page, 'room'));
+  const v2 = await vis();
+  check('…shape and settings, the room\'s handles, no adder or list', v2.shape && v2.settings && v2.handles && !v2.adder && !v2.list, v2);
+  await settleScene(page);
+  const fid = await page.evaluate(() => window.__shimai.getState().roomFurniture[0].id);
+  const p = await page.evaluate((id) => window.__shimai.scene?.debugScreenPoint?.(id) ?? null, fid);
+  if (p) await page.mouse.click(p.x, p.y);
+  await page.waitForTimeout(400);
+  check('…a click on a piece in 3D picks nothing', !!p && await page.evaluate(() => !window.__shimai.getState().selection.furnitureId), p);
+  check('…still 部屋', (await vis()).part === 'room');
+  await page.reload();
+  await settleScene(page);
+  check('after a reload, edit mode', await editMode(page));
+  check('…部屋 is kept', await until(page, () => window.__shimai.editor.debugInfo().part === 'room'
+    && document.querySelector('.ed-roomview')?.dataset.part === 'room'));
+  check('家具', await editPart(page, 'furniture'));
+  check('…handles off', await until(page, () => !window.__shimai.editor.debugInfo().handles));
+  await settleScene(page);
+  const p2 = await page.evaluate((id) => window.__shimai.scene?.debugScreenPoint?.(id) ?? null, fid);
+  if (p2) await page.mouse.click(p2.x, p2.y);
+  check('…a click on a piece in 3D picks it', !!p2 && await until(page, () => !!window.__shimai.getState().selection.furnitureId));
+  return app;
+}
+
+async function drops() {
+  const app = await launchApp();
+  const { page } = app;
+  await settleScene(page);
+  check('edit mode', await editMode(page));
+  check('形を直す opens the shape view', await openShape(page));
+  const sec = page.locator('.ed-shapeview .ed-shape-dropsec');
+  check('下がり天井: none yet, 足す on', await sec.isVisible() && await sec.locator('.ed-drop-none').isVisible()
+    && !(await sec.locator('[data-act="add-drop"]').isDisabled()));
+
+  // 1. 足す: one box in the middle, saved, picked, shown in the figure and in 3D.
+  await sec.locator('[data-act="add-drop"]').click();
+  check('…足す saves one box', await until(page, () => (window.__shimai.getState().room?.drops ?? []).length === 1));
+  const [d1] = await dropsNow(page);
+  check('…90×90 in the middle, 30 cm down', d1.width === 90 && d1.depth === 90 && d1.low === 210 && Math.abs(d1.x) < 1 && Math.abs(d1.z) < 1, d1);
+  check('…its row and fields show', await sec.locator('[data-drop-row]').count() === 1 && await dropField(page, '下の高さ（床から）（cm）').inputValue() === '210');
+  check('…the figure draws it', await until(page, () => document.querySelectorAll('.ed-shapeview .ed-plan-drop').length === 1));
+  check('…the 3D view has its underside at 210', await until(page, () => window.__shimai.scene.debugCeilingAt(0, 0) === 210));
+
+  // 2. Fields: 下の高さ 180, 横幅 200 (grows from its left side), 左の壁から 20.
+  const low = dropField(page, '下の高さ（床から）（cm）');
+  await low.fill('180');
+  await low.press('Enter');
+  check('…下の高さ 180 saved', await until(page, () => window.__shimai.getState().room.drops[0].low === 180));
+  const w = dropField(page, '横幅（cm）');
+  await w.fill('200');
+  await w.press('Enter');
+  check('…横幅 200 grows it from its left side', await until(page, () => window.__shimai.getState().room.drops[0].width === 200));
+  const left = dropField(page, '左の壁から（cm）');
+  await left.fill('20');
+  await left.press('Enter');
+  check('…左の壁から 20 moves it', await until(page, () => Math.abs(window.__shimai.getState().room.drops[0].x - (-180 + 20 + 100)) < 1e-6));
+  check('…3D: low under it, the room height beside it', await until(page, () => window.__shimai.scene.debugCeilingAt(-60, 0) === 180
+    && window.__shimai.scene.debugCeilingAt(150, 0) === null));
+  await screenshot(page, 'editor-drops-panel');
+
+  // 3. A bad value is refused with why, and nothing changes.
+  const before = JSON.stringify(await dropsNow(page));
+  await low.fill('240');
+  await low.press('Enter');
+  check('…下の高さ 240 refused with why', await until(page, () => /30〜239cm/.test(document.querySelector('.ed-shapeview .ed-drop-edit')?.textContent ?? ''))
+    && JSON.stringify(await dropsNow(page)) === before);
+  await low.fill('180');
+  await low.press('Enter');
+
+  // 4. A look at it in 3D, then 消す.
+  await page.locator('.ed-shapeview [data-act="shape-back"], .ed-shapeview .ed-view-back').first().click().catch(() => {});
+  await page.waitForTimeout(400);
+  await screenshot(page, 'editor-drops-3d');
+  if (!(await sec.isVisible())) await openShape(page);
+  if (!(await page.locator('.ed-shapeview .ed-drop-edit').isVisible())) await sec.locator('[data-drop-row]').first().click();
+  await page.locator('.ed-shapeview [data-act="remove-drop"]').click();
+  check('…消す removes it', await until(page, () => (window.__shimai.getState().room?.drops ?? []).length === 0));
+  check('…and the 3D box goes', await until(page, () => window.__shimai.scene.debugCeilingAt(-60, 0) === null));
+  await app.close();
+}
+
 // ---------------------------------------------------------------------------------------------- run
 
-const SCENARIOS = { basics, layout, pieces, keys, rooms, empty, flow, look, phone, ontop, incell, more46, shape, shapephone, angle, boxes, toobig, openings };
+// 斜めの天井 (design 2026-11-11 §1, §3): the wall panel's 天井 (水平 / 斜め, 壁ぎわの高さ, 斜めの幅, the angle, the
+// refusals on the fields), the figure's hatch and low height, 天井の形 (屋根裏 one side, two sides, level), a notch wall
+// of an L that cannot slope and says why, and the furniture view's note for a piece above the ceiling.
+async function slope() {
+  const app = await launchApp();
+  const { page } = app;
+  await settleScene(page);
+  check('edit mode', await editMode(page));
+  check('形を直す opens the shape view', await openShape(page));
+  const slopesNow = () => page.evaluate(() => JSON.stringify(window.__shimai.getState().room?.slopes ?? []));
+  const slopesAre = (want) => until(page, (w) => JSON.stringify(window.__shimai.getState().room?.slopes ?? []) === w, JSON.stringify(want), 8000);
+  const ceil = () => page.evaluate(() => {
+    const part = document.querySelector('.ed-shapeview .ed-shape-ceil');
+    const shown = (n) => !!n && !n.closest('[hidden]');
+    const field = (label) => [...part.querySelectorAll('.ed-field')].find((f) => f.querySelector('label')?.textContent.startsWith(label));
+    return {
+      shown: shown(part),
+      pressed: [...part.querySelectorAll('[data-ceiling]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.ceiling),
+      off: [...part.querySelectorAll('[data-ceiling]')].filter((b) => b.getAttribute('aria-disabled') === 'true').map((b) => b.dataset.ceiling),
+      fields: shown(part.querySelector('.ed-shape-slopefields')),
+      low: field('壁ぎわの高さ')?.querySelector('input').value ?? null,
+      run: field('斜めの幅')?.querySelector('input').value ?? null,
+      lowMsg: shown(field('壁ぎわの高さ')?.querySelector('.ed-msg')) ? field('壁ぎわの高さ').querySelector('.ed-msg').textContent : '',
+      runMsg: shown(field('斜めの幅')?.querySelector('.ed-msg')) ? field('斜めの幅').querySelector('.ed-msg').textContent : '',
+      info: shown(part.querySelector('.ed-shape-slopeinfo')) ? part.querySelector('.ed-shape-slopeinfo').textContent : '',
+      why: shown(part.querySelector('.ed-shape-ceilwhy')) ? part.querySelector('.ed-shape-ceilwhy').textContent : '',
+      hatch: [...document.querySelectorAll('.ed-shapeview .ed-plan .ed-plan-slope')].length,
+      lows: [...document.querySelectorAll('.ed-shapeview .ed-plan .ed-plan-slopelow')].map((n) => n.textContent),
+    };
+  });
+  const toasts = () => page.evaluate(() => [...document.querySelectorAll('#toast-root .toast-text')].map((n) => n.textContent));
+
+  // 1. 天井の形 and the wall panel's 天井.
+  const tpl = await page.evaluate(() => [...document.querySelectorAll('.ed-shapeview [data-ceiling-template]')]
+    .map((b) => `${b.dataset.ceilingTemplate}:${b.textContent.trim()}:${!!b.querySelector('svg')}`).join('|'));
+  check('天井の形: 屋根裏（片側が斜め）, 屋根裏（両側が斜め）, 天井を水平に with pictures',
+    tpl === 'one:屋根裏（片側が斜め）:true|two:屋根裏（両側が斜め）:true|flat:天井を水平に:true', tpl);
+  await wallAt(page, 1).click();
+  let c = await ceil();
+  check('壁1: 天井 水平, no fields', c.shown && c.pressed.join() === 'flat' && !c.fields && c.off.length === 0 && c.hatch === 0, c);
+
+  // 2. 斜め: the default slope, the angle, the hatch, the notice.
+  await page.locator('.ed-shapeview [data-ceiling="slope"]').click();
+  check('斜め saves 120 cm at the wall, 140 cm in', await slopesAre([{ wall: 'back', low: 120, run: 140 }]), await slopesNow());
+  await until(page, () => !document.querySelector('.ed-shape-slopefields')?.closest('[hidden]'));
+  c = await ceil();
+  check('…斜め pressed, 壁ぎわの高さ 120, 斜めの幅 140', c.pressed.join() === 'slope' && c.fields && c.low === '120' && c.run === '140', c);
+  check('…the angle and the flat height', c.info.startsWith('角度 約40.6° · 水平な天井は240cm。'), c.info);
+  check('…the figure hatches it and writes 120cm', c.hatch === 1 && c.lows.join() === '120cm', c);
+  check('…壁ぎわの高さ has the focus', await page.evaluate(() => document.activeElement?.closest('.ed-field')?.querySelector('label')?.textContent.startsWith('壁ぎわの高さ')));
+  const t = await toasts();
+  check('…tells which pieces reach above it', t.some((x) => /^「(押し入れ|本棚)」など2個が斜めの天井にぶつかっています。$/.test(x)), t);
+  await screenshot(page, 'editor-slope-wall');
+
+  // 3. The fields.
+  await type(shapeField(page, '壁ぎわの高さ（cm）'), '100');
+  check('壁ぎわの高さ 100', await slopesAre([{ wall: 'back', low: 100, run: 140 }]), await slopesNow());
+  await type(shapeField(page, '壁ぎわの高さ（cm）'), '20');
+  c = await ceil();
+  check('…20 is refused on the field', c.lowMsg === '壁ぎわの高さは30〜239cmで入力してください' && await slopesNow() === JSON.stringify([{ wall: 'back', low: 100, run: 140 }]), c);
+
+  // 3b. 天井の高さ on the wall's 天井 (owner 2026-11-15): the room's height, shown with the slope's info.
+  const roomH = () => page.evaluate(() => window.__shimai.getState().room?.height);
+  check('天井の高さ shows the room height', await shapeField(page, '天井の高さ（cm）').inputValue() === '240');
+  await type(shapeField(page, '天井の高さ（cm）'), '260');
+  check('…260 saves the room height', await until(page, () => window.__shimai.getState().room?.height === 260, null, 8000), await roomH());
+  await until(page, () => document.querySelector('.ed-shape-slopeinfo')?.textContent.includes('水平な天井は260cm'));
+  c = await ceil();
+  check('…the slope info follows', c.info.includes('水平な天井は260cm'), c.info);
+  await type(shapeField(page, '天井の高さ（cm）'), '240');
+  check('…back to 240', await until(page, () => window.__shimai.getState().room?.height === 240, null, 8000), await roomH());
+  await shapeField(page, '壁ぎわの高さ（cm）').press('Escape');
+  await type(shapeField(page, '斜めの幅（cm）'), '5');
+  c = await ceil();
+  check('斜めの幅 5 is refused on the field', c.runMsg === '斜めの幅は10〜2000cmで入力してください', c);
+  await shapeField(page, '斜めの幅（cm）').press('Escape');
+  await type(shapeField(page, '斜めの幅（cm）'), '200');
+  check('斜めの幅 200', await slopesAre([{ wall: 'back', low: 100, run: 200 }]), await slopesNow());
+  await until(page, () => document.querySelector('.ed-shape-slopeinfo')?.textContent.startsWith('角度 約35°'));
+  check('…the angle follows (35°)', (await ceil()).info.startsWith('角度 約35° · '), (await ceil()).info);
+  // review 2026-11-11: a refusal on one wall's field does not stay on another wall's
+  await type(shapeField(page, '壁ぎわの高さ（cm）'), '500');
+  check('壁ぎわの高さ 500 is refused on the field', (await ceil()).lowMsg === '壁ぎわの高さは30〜239cmで入力してください', await ceil());
+  await wallAt(page, 2).click();
+  await sleep(200);
+  check('…壁2 picked: no refusal left from 壁1', (await ceil()).lowMsg === '', await ceil());
+  await page.locator('.ed-shapeview [data-ceiling="slope"]').click();
+  check('壁2 斜め: saved beside the back wall\'s', await slopesAre([{ wall: 'back', low: 100, run: 200 }, { wall: 'right', low: 120, run: 140 }]), await slopesNow());
+  await until(page, () => !document.querySelector('.ed-shape-slopefields')?.closest('[hidden]'));
+  await sleep(200);
+  c = await ceil();
+  check('…its fields read 120 and 140, with no refusal left from 壁1', c.low === '120' && c.run === '140' && c.lowMsg === '' && c.runMsg === '', c);
+  await page.locator('.ed-shapeview [data-ceiling="flat"]').click();
+  check('…水平 again on 壁2', await slopesAre([{ wall: 'back', low: 100, run: 200 }]), await slopesNow());
+  await wallAt(page, 1).click();
+
+  // 4. 水平 again.
+  await page.locator('.ed-shapeview [data-ceiling="flat"]').click();
+  check('水平 takes it away', await slopesAre([]), await slopesNow());
+  await until(page, () => document.querySelector('.ed-shape-slopefields')?.closest('[hidden]'));
+  c = await ceil();
+  check('…no fields, no hatch', !c.fields && c.hatch === 0, c);
+
+  // 5. 天井の形.
+  await page.locator('.ed-shapeview [data-ceiling-template="two"]').click();
+  check('屋根裏（両側が斜め）: back and front, 120 cm, 120 cm in', await slopesAre([{ wall: 'back', low: 120, run: 120 }, { wall: 'front', low: 120, run: 120 }]), await slopesNow());
+  await until(page, () => document.querySelectorAll('.ed-shapeview .ed-plan-slope').length === 2);
+  check('…two hatches', (await ceil()).hatch === 2);
+  await screenshot(page, 'editor-slope-two');
+  // review 2026-11-11: slopes the room has are asked about before a template replaces them
+  await page.locator('.ed-shapeview [data-ceiling-template="flat"]').click();
+  const q1 = await dialog(page);
+  check('天井を水平に over two slopes asks first', q1?.title === '斜めの天井をなくして、天井を水平にしますか？'
+    && q1.text === '今の斜めの天井（壁ぎわの高さ・斜めの幅）は使わなくなります。' && q1.buttons.join('|') === 'やめる|水平にする', q1);
+  await answer(page, 'やめる');
+  await sleep(300);
+  check('…やめる keeps them', (await slopesNow()) === JSON.stringify([{ wall: 'back', low: 120, run: 120 }, { wall: 'front', low: 120, run: 120 }]), await slopesNow());
+  await page.locator('.ed-shapeview [data-ceiling-template="flat"]').click();
+  await dialog(page);
+  await answer(page, '水平にする');
+  check('天井を水平に: none', await slopesAre([]), await slopesNow());
+  check('…天井の形を変えました', await toastShown(page, '天井の形を変えました'));
+  await page.locator('.ed-shapeview [data-ceiling-template="flat"]').click();
+  await sleep(200);
+  check('…again: it says so, nothing asked', await page.evaluate(() => !document.getElementById('app').hasAttribute('data-modal')
+    && document.querySelector('.ed-shapeview .ed-shape-tplmsg:not([hidden])')?.textContent === 'もうこの天井の形になっています。'));
+  await page.locator('.ed-shapeview [data-ceiling-template="one"]').click();
+  check('屋根裏（片側が斜め）: the back wall, nothing asked over a flat ceiling', await slopesAre([{ wall: 'back', low: 120, run: 140 }]), await slopesNow());
+  await page.locator('.ed-shapeview [data-ceiling-template="two"]').click();
+  const q2 = await dialog(page);
+  check('屋根裏（両側が斜め） over it asks: 今の天井を「屋根裏（両側が斜め）」に置き換えますか？',
+    q2?.title === '今の天井を「屋根裏（両側が斜め）」に置き換えますか？' && q2.buttons.join('|') === 'やめる|置き換える', q2);
+  await answer(page, 'やめる');
+
+  // review 2026-11-11: a shape that takes a slope away asks first (角を足す on the sloped wall, then its corner turned in)
+  await wallAt(page, 1).click();
+  await page.locator('.ed-shapeview [data-act="add-corner"]').click();
+  check('角を足す: both halves keep the slope', await until(page, () => (window.__shimai.getState().room?.slopes ?? []).length === 2, null, 8000), await slopesNow());
+  await until(page, () => document.querySelector('.ed-shape-corner input')?.value === '180');
+  await type(shapeField(page, ANGLE), '200');
+  const q3 = await dialog(page);
+  check('…turning the new corner in asks first: the slopes go', q3?.title === '部屋の形を変えますか？'
+    && q3.text.endsWith('斜めの天井が2つなくなります（その壁がなくなるか、壁の線が部屋の中を通るようになるため）。'), q3);
+  await answer(page, 'やめる');
+  await sleep(300);
+  check('…やめる: the slopes stay', JSON.parse(await slopesNow()).length === 2, await slopesNow());
+
+  // 6. The furniture view's note.
+  await page.click('.ed-back');
+  await viewIs(page, 'room');
+  check('本棚 picked', await pick(page, 'f-bookshelf'));
+  const note = () => page.evaluate(() => {
+    const n = document.querySelector('.ed-furnview [data-note="slope"]');
+    return n && !n.closest('[hidden]') ? n.textContent : '';
+  });
+  check('…斜めの天井にぶつかっています（ここの天井の高さは120cm）。', await note() === '斜めの天井にぶつかっています（ここの天井の高さは120cm）。', await note());
+  await screenshot(page, 'editor-slope-note');
+  await page.click('.ed-back');
+  await viewIs(page, 'room');
+  check('タンス picked', await pick(page, 'f-chest'));
+  check('…no note', await note() === '', await note());
+  await finish(app);
+  await app.close();
+
+  // 7. An L: a notch wall cannot slope and says why.
+  const app2 = await launchApp({ seed: await sampleShaped('l') });
+  const p2 = app2.page;
+  await settleScene(p2);
+  await editMode(p2);
+  await openShape(p2);
+  await wallAt(p2, 3).click();
+  const c3 = await p2.evaluate(() => {
+    const part = document.querySelector('.ed-shapeview .ed-shape-ceil');
+    return {
+      off: [...part.querySelectorAll('[data-ceiling]')].filter((b) => b.getAttribute('aria-disabled') === 'true').map((b) => b.dataset.ceiling),
+      why: part.querySelector('.ed-shape-ceilwhy')?.closest('[hidden]') ? '' : part.querySelector('.ed-shape-ceilwhy').textContent,
+      described: part.querySelector('[data-ceiling="slope"]').getAttribute('aria-describedby') === part.querySelector('.ed-shape-ceilwhy').id,
+    };
+  });
+  check('L 壁3 (the notch): 斜め off, and why', c3.off.join() === 'slope' && c3.why === 'この壁の線が部屋の中を通るため、天井を斜めにできません。', c3);
+  check('…the off button points to why (review 2026-11-11)', c3.described, c3);
+  await p2.locator('.ed-shapeview [data-ceiling="slope"]').click({ force: true });
+  await sleep(300);
+  check('…pressing it saves nothing', await p2.evaluate(() => !(window.__shimai.getState().room?.slopes?.length)));
+  await wallAt(p2, 2).click();
+  await p2.locator('.ed-shapeview [data-ceiling="slope"]').click();
+  check('L 壁2 (the right wall) can', await until(p2, () => window.__shimai.getState().room?.slopes?.[0]?.wall === 'right', null, 8000));
+  await screenshot(p2, 'editor-slope-l');
+  await finish(app2);
+  return app2;
+}
+
+// The room's handles in 3D through the real app (design 2026-11-11 §1B): shown in the room view and 部屋の形 with no
+// piece picked, hidden while drawing; a wall dragged out is saved as a shape, one dragged in asks first (やめる: as it
+// was), a corner dragged across the room is refused (red readout, the reason as a notice), 天井の高さ, 壁ぎわの高さ and
+// 斜めの幅 dragged are saved, the camera stays put, the figure follows a drag while 部屋の形 is open.
+async function handles() {
+  const app = await launchApp({ seed: await sampleSloped() });
+  const { page } = app;
+  await settleScene(page);
+  check('edit mode', await editMode(page));
+  const info = () => page.evaluate(() => window.__shimai.scene.debugHandles());
+  const hOf = async (key) => (await info()).handles.find((x) => x.key === key);
+  const room = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__shimai.getState().room)));
+  const shown = (want) => until(page, (w) => window.__shimai.scene.debugHandles().shown === w, want, 5000);
+  const camera = () => page.evaluate(() => window.__shimai.scene.debugInfo().camera);
+  async function drag(from, to, { hold = false } = {}) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + (to.x - from.x) * 0.1, from.y + (to.y - from.y) * 0.1, { steps: 2 });
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await sleep(80);
+    if (!hold) await page.mouse.up();
+  }
+  const toward = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+
+  await editPart(page, 'room');
+  check('the room view: handles shown', await shown(true) && (await page.evaluate(() => window.__shimai.editor.debugInfo().handles)));
+  check('a piece picked: hidden', await pick(page, 'f-chest') && await shown(false));
+  await page.click('.ed-back');
+  await viewIs(page, 'room');
+  check('…back in the room view (a pick turned to 家具): hidden', await shown(false));
+  await editPart(page, 'room');
+  check('…部屋 again: shown', await shown(true));
+  await settleScene(page);
+
+  // the front wall dragged out: saved as a shape (nothing to move, so no question)
+  const cam0 = await camera();
+  const wf = await hOf('w:front');
+  const wb = await hOf('w:back');
+  await drag(wf, toward(wf, wb, -0.3), { hold: true });
+  const cam1 = await camera();
+  check('…the camera stays put while a handle is dragged', Math.abs(cam0.x - cam1.x) < 1e-6 && Math.abs(cam0.z - cam1.z) < 1e-6, [cam0, cam1]);
+  await page.mouse.up();
+  check('front wall out: saved (front corners further out, the back ones as they were)', await until(page, () => {
+    const o = window.__shimai.getState().room.outline;
+    return Array.isArray(o) && o.length === 4 && o[2].z > 145 && o[3].z > 145 && o[0].z === -135 && o[1].z === -135;
+  }, null, 8000), (await room()).outline);
+  check('…the slope is kept', JSON.stringify((await room()).slopes) === JSON.stringify([{ wall: 'back', low: 120, run: 140 }]), (await room()).slopes);
+  await settleScene(page);
+
+  // the right wall dragged in: pieces would stick out, so it asks; やめる keeps the room
+  const before = JSON.stringify((await room()).outline);
+  const wr = await hOf('w:right');
+  const wl = await hOf('w:left');
+  await drag(wr, toward(wr, wl, 0.2));
+  const dlg = await dialog(page);
+  check('right wall in: asks first, naming what moves', dlg?.title === '部屋の形を変えますか？' && /はみ出すため/.test(dlg.text), dlg);
+  if (dlg) await answer(page, 'やめる');
+  await sleep(200);
+  check('…やめる: the room as it was', JSON.stringify((await room()).outline) === before);
+  await settleScene(page);
+
+  // a corner dragged across the room: refused in red while dragging, the reason as a notice, nothing saved
+  const cr = await hOf('c:right');
+  const cb = await hOf('c:back');
+  await drag(cr, toward(cr, cb, 1.35), { hold: true });
+  const mid = await info();
+  check('a corner across the room: the readout is red', mid.readout?.error === true && mid.readout.text.length > 0, mid.readout);
+  await screenshot(page, 'editor-handles-refused');
+  const reason = mid.readout?.text ?? '?';
+  await page.mouse.up();
+  check('…the reason as a notice', await toastShown(page, reason), reason);
+  check('…nothing saved', JSON.stringify((await room()).outline) === before);
+  await settleScene(page);
+
+  // heights
+  const hh = await hOf('h');
+  await drag(hh, { x: hh.x, y: hh.y - 40 });
+  check('天井の高さ dragged up: saved higher', await until(page, () => window.__shimai.getState().room.height > 245, null, 8000), (await room()).height);
+  await settleScene(page);
+  const lo = await hOf('l:back');
+  await drag(lo, { x: lo.x, y: lo.y + 40 });
+  check('壁ぎわの高さ dragged down: saved lower', await until(page, () => window.__shimai.getState().room.slopes?.[0]?.low < 115, null, 8000), (await room()).slopes);
+  await settleScene(page);
+  const ru = await hOf('r:back');
+  const wf2 = await hOf('w:front');
+  await drag(ru, toward(ru, wf2, 0.3), { hold: true });
+  const runText = (await info()).readout?.text ?? '';
+  check('斜めの幅 while dragging: the readout says the width and the angle', /^斜めの幅 \d+cm · 角度 約[\d.]+°$/.test(runText), runText);
+  await page.mouse.up();
+  check('斜めの幅 dragged toward the front: saved wider', await until(page, () => window.__shimai.getState().room.slopes?.[0]?.run > 150, null, 8000), (await room()).slopes);
+  await settleScene(page);
+
+  // 部屋の形 open: shown; the figure follows a corner dragged in 3D; drawing: hidden
+  check('形を直す', await openShape(page));
+  check('…handles shown', await shown(true));
+  const figure = () => page.evaluate(() => document.querySelector('.ed-shapeview .ed-plan-floor')?.getAttribute('points') ?? '');
+  const fig0 = await figure();
+  const cf = await hOf('c:front');
+  const cl = await hOf('c:left');
+  await drag(cf, toward(cf, cl, -0.15), { hold: true });
+  const fig1 = await figure();
+  check('…the figure follows the corner while it is dragged', fig1 && fig1 !== fig0, [fig0, fig1]);
+  await screenshot(page, 'editor-handles-shape');
+  await page.mouse.up();
+  check('…saved', await until(page, (b) => JSON.stringify(window.__shimai.getState().room.outline) !== b, before, 8000));
+  await page.locator('.ed-shapeview [data-act="draw"]').click();
+  check('drawing: hidden', await shown(false));
+  await page.keyboard.press('Escape');
+  await finish(app);
+  return app;
+}
+
+
+// この壁の高さ (2026-11-19): a flat wall's height in its panel; lower than the room slopes the ceiling from it.
+async function wallheight() {
+  const app = await launchApp();
+  const { page } = app;
+  await settleScene(page);
+  check('edit mode', await editMode(page));
+  check('形を直す opens the shape view', await openShape(page));
+  await wallAt(page, 1).click();
+  const f = page.locator('.ed-shapeview').getByLabel('この壁の高さ（cm）', { exact: true });
+  check('壁1 (flat): この壁の高さ 240', await until(page, () => !document.querySelector('.ed-shape-wallh')?.closest('[hidden]'))
+    && await f.inputValue() === '240', await f.inputValue());
+  await type(f, '300');
+  check('300: refused, higher than the ceiling', (await errorOf(f)).includes('天井の高さ（240cm）より高くはできません'), await errorOf(f));
+  await f.press('Escape');
+  await type(f, '180');
+  check('180: the ceiling slopes from 壁1 across the room', await until(page, () =>
+    JSON.stringify(window.__shimai.getState().room?.slopes ?? []) === '[{"wall":"back","low":180,"run":270}]', null, 8000),
+  await page.evaluate(() => window.__shimai.getState().room?.slopes));
+  const low = page.locator('.ed-shapeview').getByLabel('壁ぎわの高さ（cm）', { exact: true });
+  check('…この壁の高さ hidden, 壁ぎわの高さ 180 instead', await until(page, () => !!document.querySelector('.ed-shape-wallh')?.closest('[hidden]'))
+    && await low.inputValue() === '180', await low.inputValue());
+  // in 3D: the front wall's top (still flat; the back slope cuts the side walls) dragged down slopes the ceiling from it too
+  await settleScene(page);
+  const hr = (await page.evaluate(() => window.__shimai.scene.debugHandles())).handles.find((x) => x.key === 'l:front');
+  check('3D: この壁の高さ on the front wall, at the ceiling; none on the cut side walls', hr?.pos.y === 240
+    && !(await page.evaluate(() => window.__shimai.scene.debugHandles())).handles.some((x) => x.key === 'l:right'),
+    await page.evaluate(() => window.__shimai.scene.debugHandles().handles.map((x) => x.key + '@' + x.pos.y)));
+  if (hr) {
+    await page.mouse.move(hr.x, hr.y);
+    await page.mouse.down();
+    await page.mouse.move(hr.x, hr.y + 6, { steps: 2 });
+    await page.mouse.move(hr.x, hr.y + 60, { steps: 8 });
+    await sleep(80);
+    await page.mouse.up();
+    check('…dragged down: the front wall lower, sloped across the room', await until(page, () => {
+      const s = (window.__shimai.getState().room?.slopes ?? []).find((v) => v.wall === 'front');
+      return !!s && s.low < 235 && s.run === 270;
+    }, null, 8000), await page.evaluate(() => window.__shimai.getState().room?.slopes));
+  }
+  await finish(app);
+}
+
+
+// 角の高さ (2026-11-20): a corner's top lowered from its panel and in 3D; 天井を水平に puts it back.
+async function cornerheight() {
+  const app = await launchApp();
+  const { page } = app;
+  await settleScene(page);
+  check('edit mode', await editMode(page));
+  check('形を直す opens the shape view', await openShape(page));
+  await cornerAt(page, 2).click();
+  const f = page.locator('.ed-shapeview').getByLabel('角の高さ（cm）', { exact: true });
+  check('角2: 角の高さ 240', await until(page, () => !document.querySelector('.ed-shape-cornerh')?.closest('[hidden]'))
+    && await f.inputValue() === '240', await f.inputValue());
+  await type(f, '20');
+  check('20: refused (30〜239)', (await errorOf(f)).includes('30〜239'), await errorOf(f));
+  await f.press('Escape');
+  await type(f, '180');
+  check('180: saved on the corner', await until(page, () =>
+    JSON.stringify(window.__shimai.getState().room?.cornerHeights ?? []) === '[{"corner":"right","height":180}]', null, 8000),
+  await page.evaluate(() => window.__shimai.getState().room?.cornerHeights));
+  check('…the ceiling at the right wall\'s middle is 210', await until(page, () =>
+    Math.abs(window.__shimai.model.ceilingAt(window.__shimai.getState().room, 180, 0) - 210) < 0.01, null, 8000));
+  await settleScene(page);
+  const h = (await page.evaluate(() => window.__shimai.scene.debugHandles())).handles;
+  const top = h.find((x) => x.key === 't:right');
+  check('3D: a handle at the right corner\'s top, 180 up', top?.pos.y === 180, top);
+  const tl = h.find((x) => x.key === 't:left');
+  check('…and one on each other corner, at 240', tl?.pos.y === 240, tl);
+  if (tl) {
+    await page.mouse.move(tl.x, tl.y);
+    await page.mouse.down();
+    await page.mouse.move(tl.x, tl.y + 6, { steps: 2 });
+    await page.mouse.move(tl.x, tl.y + 60, { steps: 8 });
+    await sleep(80);
+    const mid = await page.evaluate(() => window.__shimai.scene.debugHandles().readout);
+    check('…while dragged, the readout says 角の高さ', /^角の高さ \d+cm$/.test(mid?.text ?? ''), mid);
+    await page.mouse.up();
+    check('…the left corner dragged down: lowered too', await until(page, () =>
+      (window.__shimai.getState().room?.cornerHeights ?? []).some((v) => v.corner === 'left' && v.height < 235), null, 8000),
+    await page.evaluate(() => window.__shimai.getState().room?.cornerHeights));
+  }
+  await page.locator('.ed-shapeview [data-ceiling-template="flat"]').click();
+  const asked = await dialog(page);
+  check('天井を水平に asks first', !!asked, asked);
+  if (asked) await answer(page, asked.buttons.at(-1));
+  check('…every corner back at the ceiling', await until(page, () => !(window.__shimai.getState().room?.cornerHeights ?? []).length, null, 8000),
+    await page.evaluate(() => window.__shimai.getState().room?.cornerHeights));
+  await finish(app);
+}
+
+// 戻す・やり直す and the figure's tools (design 2026-11-20)
+async function undo() {
+  const app = await launchApp();
+  const { page } = app;
+  await settleScene(page);
+  check('edit mode', await editMode(page));
+  check('形を直す opens the shape view', await openShape(page));
+  const bar = page.locator('.ed-shapeview .ed-undo');
+  const off = (act) => bar.locator(`[data-act="${act}"]`).getAttribute('aria-disabled').then((v) => v === 'true');
+  check('戻す and やり直す off at first', await off('undo') && await off('redo'));
+  const width0 = await page.evaluate(() => window.__shimai.getState().room.width);
+  await wallAt(page, 1).click();
+  const len = page.locator('.ed-shapeview').getByLabel(LENGTH, { exact: true });
+  await type(len, String(width0 + 40));
+  check('壁1 longer: the room wider', await until(page, (w) => window.__shimai.getState().room.width === w, width0 + 40, 8000));
+  const f = page.locator('.ed-shapeview').getByLabel('この壁の高さ（cm）', { exact: true });
+  await type(f, '180');
+  check('…then 壁1 lower: sloped', await until(page, () => (window.__shimai.getState().room.slopes ?? []).length === 1, null, 8000));
+  check('戻す on, やり直す off', !await off('undo') && await off('redo'));
+  await bar.locator('[data-act="undo"]').click();
+  check('戻す: the slope gone, still wider', await until(page, (w) => !(window.__shimai.getState().room.slopes ?? []).length
+    && window.__shimai.getState().room.width === w, width0 + 40, 8000));
+  await bar.locator('[data-act="undo"]').click();
+  check('戻す again: the width as it was', await until(page, (w) => window.__shimai.getState().room.width === w, width0, 8000),
+    await page.evaluate(() => window.__shimai.getState().room.width));
+  check('…戻す off, やり直す on', await until(page, () => document.querySelector('.ed-shapeview .ed-undo [data-act="undo"]').getAttribute('aria-disabled') === 'true')
+    && !await off('redo'));
+  await bar.locator('[data-act="redo"]').click();
+  check('やり直す: wider again', await until(page, (w) => window.__shimai.getState().room.width === w, width0 + 40, 8000));
+  await page.locator('.ed-plan').click({ position: { x: 5, y: 60 } }).catch(() => {});
+  await page.keyboard.press('Control+z');
+  check('Ctrl+Z: the width as it was', await until(page, (w) => window.__shimai.getState().room.width === w, width0, 8000));
+  await page.keyboard.press('Control+Shift+z');
+  check('Ctrl+Shift+Z: wider', await until(page, (w) => window.__shimai.getState().room.width === w, width0 + 40, 8000));
+  await page.keyboard.press('Control+z');
+  await until(page, (w) => window.__shimai.getState().room.width === w, width0, 8000);
+  await wallAt(page, 1).click();
+  await type(f, '200');
+  check('a new edit after 戻す: やり直す off', await until(page, () => document.querySelector('.ed-shapeview .ed-undo [data-act="redo"]').getAttribute('aria-disabled') === 'true', null, 8000));
+  // a smaller room moves the pieces by the wall in; 戻す puts them back where they were
+  const spots = () => page.evaluate(() => JSON.stringify(window.__shimai.getState().roomFurniture.map((x) => [x.id, x.x, x.z]).sort()));
+  const before = await spots();
+  await wallAt(page, 1).click();
+  await type(len, String(width0 - 100));
+  const moving = await dialog(page);
+  if (moving) await answer(page, moving.buttons.at(-1));
+  check('壁1 shorter: some piece moved in', await until(page, (b) => JSON.stringify(window.__shimai.getState().roomFurniture.map((x) => [x.id, x.x, x.z]).sort()) !== b, before, 8000));
+  await bar.locator('[data-act="undo"]').click();
+  check('戻す: the room and every piece as they were', await until(page, ([b, w]) => window.__shimai.getState().room.width === w
+    && JSON.stringify(window.__shimai.getState().roomFurniture.map((x) => [x.id, x.x, x.z]).sort()) === b, [before, width0], 8000),
+  [await page.evaluate(() => [window.__shimai.getState().room.width, window.__shimai.getState().roomHistory, [...document.querySelectorAll('.toast .toast-text')].map((n) => n.textContent)]), width0]);
+  // the figure: no pieces until 家具を表示, 図を大きく, a pinch (Ctrl + wheel) and 全体を表示
+  const pieces = () => page.evaluate(() => document.querySelectorAll('.ed-shapeview .ed-plan-pieces polygon').length);
+  check('no pieces in the figure', await pieces() === 0);
+  await page.locator('[data-act="plan-pieces"]').click();
+  check('家具を表示: the pieces shown', await until(page, () => document.querySelectorAll('.ed-shapeview .ed-plan-pieces polygon').length > 0));
+  const h0 = await page.evaluate(() => document.querySelector('.ed-shapeview .ed-plan-stage').offsetHeight);
+  await page.locator('[data-act="plan-big"]').click();
+  check('図を大きく: the figure taller', await until(page, (h) => document.querySelector('.ed-shapeview .ed-plan-stage').offsetHeight > h + 40, h0),
+    await page.evaluate(() => document.querySelector('.ed-shapeview .ed-plan-stage').offsetHeight));
+  const box = await page.locator('.ed-shapeview .ed-plan-stage').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -300);
+  await page.keyboard.up('Control');
+  check('Ctrl + wheel: zoomed, 全体を表示 shown', await until(page, () => document.querySelector('.ed-shapeview .ed-plan').classList.contains('is-zoomed')
+    && !document.querySelector('[data-act="plan-fit"]').hidden));
+  await page.locator('[data-act="plan-fit"]').click();
+  check('全体を表示: not zoomed', await until(page, () => !document.querySelector('.ed-shapeview .ed-plan').classList.contains('is-zoomed')));
+  // a room's first shape taken back: no outline again, and the room can still be edited
+  const shaped = await page.evaluate(async () => {
+    const a = window.__shimai.actions;
+    const r = window.__shimai.getState().room;
+    const had = Array.isArray(r.outline);
+    if (had) return 'shaped already';
+    await a.setRoomShape(r.id, [{ id: 'a', x: -150, z: -100 }, { id: 'b', x: 150, z: -100 }, { id: 'c', x: 150, z: 100 }, { id: 'd', x: 0, z: 100 }, { id: 'e', x: 0, z: 140 }, { id: 'f', x: -150, z: 140 }]).catch((e) => e.message);
+    await a.undoRoom(r.id);
+    const back = !Array.isArray(window.__shimai.getState().room.outline);
+    const res = await a.updateRoom(r.id, { height: 230 }).then(() => 'ok', (e) => e.message);
+    return back ? res : 'outline kept';
+  });
+  check('a first shape taken back: no outline, and 天井の高さ still saves', shaped === 'ok' || shaped === 'shaped already', shaped);
+  await page.locator('[data-act="plan-big"]').click();
+  check('元の大きさ', await until(page, (h) => document.querySelector('.ed-shapeview .ed-plan-stage').offsetHeight <= h + 2, h0));
+  await finish(app);
+}
+
+// 辺の長さ (design 2026-11-20): a wall's length tapped turns into a field in the figure
+async function lentap() {
+  const app = await launchApp({ mobile: true });
+  const { page } = app;
+  await settleScene(page);
+  check('edit mode', await editMode(page, { tap: true }));
+  check('形を直す opens the shape view', await openShape(page, { tap: true }));
+  const width0 = await page.evaluate(() => window.__shimai.getState().room.width);
+  await wallAt(page, 1).tap();
+  check('a first tap picks 壁1, no field yet', await until(page, () => document.querySelector('.ed-shapeview .ed-plan-lenedit').hidden));
+  await sleep(150);
+  await wallAt(page, 1).tap();
+  const box = page.locator('.ed-shapeview .ed-plan-lenedit');
+  const input = box.locator('input');
+  check('tap on 壁1\'s length: a field there, with its length, focused', await until(page, () => {
+    const b = document.querySelector('.ed-shapeview .ed-plan-lenedit');
+    return b && !b.hidden && document.activeElement === b.querySelector('input');
+  }) && Number(await input.inputValue()) === width0, await input.inputValue());
+  await input.fill('10');
+  await input.press('Enter');
+  check('10: refused, said by the field, which stays', await until(page, () => !document.querySelector('.ed-shapeview .ed-plan-lenerr').hidden)
+    && await box.isVisible(), await page.locator('.ed-shapeview .ed-plan-lenerr').textContent());
+  await input.fill(String(width0 + 50));
+  await input.press('Enter');
+  check('…a good length: saved, the field gone', await until(page, (w) => window.__shimai.getState().room.width === w
+    && document.querySelector('.ed-shapeview .ed-plan-lenedit').hidden, width0 + 50, 8000),
+  await page.evaluate(() => window.__shimai.getState().room.width));
+  await wallAt(page, 1).tap();
+  if (await page.evaluate(() => document.querySelector('.ed-shapeview .ed-plan-lenedit').hidden)) await wallAt(page, 1).tap();
+  await until(page, () => !document.querySelector('.ed-shapeview .ed-plan-lenedit').hidden);
+  await input.fill('999');
+  await input.press('Escape');
+  check('Esc: the field gone, nothing saved', await until(page, () => document.querySelector('.ed-shapeview .ed-plan-lenedit').hidden)
+    && await page.evaluate(() => window.__shimai.getState().room.width) === width0 + 50);
+  await finish(app);
+}
+
+// 辺の数字 (design 2026-11-20): an edge of the room tapped in 3D gets its number there
+async function edge3d() {
+  for (const mobile of [false, true]) {
+    const app = await launchApp(mobile ? { mobile: true } : {});
+    const { page } = app;
+    const tag = mobile ? 'phone' : 'desktop';
+    await settleScene(page);
+    check(`${tag}: edit mode`, await editMode(page, mobile ? { tap: true } : {}));
+    check(`${tag}: 部屋`, await editPart(page, 'room'));
+    await settleScene(page);
+    const room0 = await page.evaluate(() => window.__shimai.getState().room);
+    const at = await page.evaluate(() => window.__shimai.scene.debugEdgePoint('wall', 'back'));
+    check(`${tag}: the back wall's foot is where a tap finds it`, !!at && await page.evaluate((p) => window.__shimai.scene.debugEdgeAt(p.x, p.y)?.id, at) === 'back', at);
+    if (mobile) await page.touchscreen.tap(at.x, at.y);
+    else await page.mouse.click(at.x, at.y);
+    const box = page.locator('.ed-edge-edit');
+    const input = box.locator('input');
+    check(`${tag}: a field there, 壁1's length in it, focused`, await until(page, () => !!document.querySelector('.ed-edge-edit')
+      && document.activeElement === document.querySelector('.ed-edge-edit input'))
+      && Number(await input.inputValue()) === room0.width, await page.evaluate(() => document.querySelector('.ed-edge-edit input')?.value));
+    await input.fill('10');
+    await input.press('Enter');
+    check(`${tag}: 10 refused, said under the field`, await until(page, () => !document.querySelector('.ed-edge-edit .ed-plan-lenerr')?.hidden));
+    await input.fill(String(room0.width + 30));
+    await input.press('Enter');
+    const moving = await dialog(page);
+    if (moving) await answer(page, moving.buttons.at(-1));
+    check(`${tag}: saved: the room ${room0.width + 30} wide, the field gone`, await until(page, (w) => window.__shimai.getState().room.width === w
+      && !document.querySelector('.ed-edge-edit'), room0.width + 30, 8000), await page.evaluate(() => window.__shimai.getState().room.width));
+    await settleScene(page);
+    const cid = await page.evaluate(() => {
+      const o = window.__shimai.getState().room.outline;
+      return o ? o[1].id : 'right';
+    });
+    const cp = await page.evaluate((id) => window.__shimai.scene.debugEdgePoint('corner', id), cid);
+    if (mobile) await page.touchscreen.tap(cp.x, cp.y);
+    else await page.mouse.click(cp.x, cp.y);
+    check(`${tag}: a corner's upright: its height`, await until(page, () => !!document.querySelector('.ed-edge-edit[data-edge^="corner:"]'))
+      && Number(await input.inputValue()) === room0.height, await page.evaluate(() => document.querySelector('.ed-edge-edit')?.dataset.edge));
+    await input.fill('200');
+    await input.press('Enter');
+    check(`${tag}: 200 saved for that corner`, await until(page, (id) => JSON.stringify(window.__shimai.getState().room.cornerHeights ?? []) === JSON.stringify([{ corner: id, height: 200 }]), cid, 8000),
+      await page.evaluate(() => window.__shimai.getState().room.cornerHeights));
+    await finish(app);
+  }
+}
+
+const SCENARIOS = { basics, layout, pieces, keys, rooms, empty, flow, look, phone, ontop, incell, more46, shape, shapephone, angle, boxes, toobig, slope, handles, openings, pushcut, pushcutphone, drops, parts, wallheight, cornerheight, undo, lentap, edge3d };
 const wanted = process.argv.slice(2);
 const started = Date.now();
 for (const [name, fn] of Object.entries(SCENARIOS)) {

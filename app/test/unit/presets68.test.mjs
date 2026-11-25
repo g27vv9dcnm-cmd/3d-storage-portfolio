@@ -104,7 +104,7 @@ const piece = (type, id = `f-${type}`, extra = {}) => ({ id, roomId: 'r1', ...m.
 // (Design 2026-11-12 adds 20 after these 68, each in its own category: presets88. The blocks and counts here are
 // those of the 68.)
 test('catalog: 68 presets, the 22 of round 2 after custom in four place blocks', () => {
-  assert.equal(m.PRESET_KEYS.length, 88);
+  assert.equal(m.PRESET_KEYS.length, 93);   // + ハンガーラックの形 (design 2026-11-18)
   assert.deepEqual(m.PRESET_KEYS.slice(0, 68), OLD68);
   assert.deepEqual(m.PRESET_KEYS.slice(0, 46), OLD46);
   assert.deepEqual(m.PRESET_KEYS.slice(46, 68), NEW22);

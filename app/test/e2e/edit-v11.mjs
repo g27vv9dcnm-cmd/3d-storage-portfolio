@@ -210,6 +210,7 @@ async function doors() {
 
   // the editor: the kind select, the segs' words, the window's 開け方, the figure
   await pickF(page, null);
+  await page.locator('.ed-roomview [data-act="edit-part"] [data-value="room"]').click();
   await page.locator('.ed-roomview [data-act="edit-shape"]').click();
   await until(page, () => window.__shimai.editor.debugInfo().view === 'shape');
   const walls = page.locator('.ed-shapeview .ed-plan button[data-wall]');

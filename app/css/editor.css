@@ -606,6 +606,21 @@
 .ed-plan-floor { fill: var(--surface); }
 .ed-plan-pieces polygon { fill: var(--wood); fill-opacity: .32; stroke: var(--wood); stroke-width: 1; stroke-linejoin: round; }
 .ed-plan-walls { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+/* 斜めの天井 (design 2026-11-11): the floor under a slope hatched, its low height by its wall */
+.ed-plan-hatch { stroke: var(--ai); stroke-width: 1.4; stroke-opacity: .45; }
+.ed-plan-slope { stroke: none; }
+.ed-plan-slopelow {
+  fill: var(--ai); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+  paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round;
+}
+/* 下がり天井 (design 2026-11-18): a dashed box, the height under it in the middle */
+.ed-plan-drops { pointer-events: none; }
+.ed-plan-drop { fill: var(--ai); fill-opacity: .08; stroke: var(--ai); stroke-width: 1.5; stroke-dasharray: 6 4; stroke-linejoin: round; }
+.ed-plan-drop.is-picked { fill-opacity: .18; stroke-width: 2.5; stroke-dasharray: none; }
+.ed-plan-droplow {
+  fill: var(--ai); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+  paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round;
+}
 .ed-plan-picked { stroke: var(--ai); stroke-width: 6; stroke-linecap: round; }
 .ed-plan-hits line { stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
 /* ドア・窓 (design 2026-11-12): a gap in the wall's line, a jamb at each end; a door's leaf and its arc, a window's pane */
@@ -653,6 +668,65 @@ polygon.ed-plan-path { fill: var(--ed-ai-soft); }
   position: absolute; z-index: 2; padding: 2px 7px; border-radius: 999px; background: var(--ink); color: var(--surface);
   font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; line-height: 1.35; white-space: nowrap; pointer-events: none;
 }
+/* 壁を押し出す・角を斜めに切る (design 2026-11-15): the part being pushed, and the knobs that change it */
+.ed-plan-span { stroke: var(--tape); stroke-width: 7; stroke-linecap: round; pointer-events: none; }
+.ed-plan-knob {
+  position: absolute; z-index: 1; display: grid; place-items: center; width: var(--plan-hit); height: var(--plan-hit); margin: 0; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; transform: translate(-50%, -50%); cursor: grab; touch-action: none;
+}
+.ed-plan-knob > span {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ai); color: var(--ai-ink);
+  box-shadow: 0 0 0 2px var(--surface); font-family: var(--font-mono); font-size: 12px; font-weight: 700; line-height: 1;
+  transition: transform .12s;
+}
+.ed-plan-knob.is-push > span, .ed-plan-knob.is-cut > span { width: 28px; height: 28px; }
+.ed-plan-knob.is-push > span::before, .ed-plan-knob.is-cut > span::before {
+  content: ""; width: 12px; height: 16px; transform: rotate(var(--rot, 0deg)); background: currentColor;
+  clip-path: polygon(50% 0, 100% 34%, 64% 34%, 64% 66%, 100% 66%, 50% 100%, 0 66%, 36% 66%, 36% 34%, 0 34%);
+}
+.ed-plan-knob.is-width > span { width: 14px; height: 14px; background: var(--surface); box-shadow: 0 0 0 2.5px var(--ink); }
+.ed-plan-knob:active { cursor: grabbing; }
+.ed-plan-knob:active > span { transform: scale(1.12); }
+.app .ed-plan-knob:focus-visible { outline-offset: -3px; }
+.ed-shape-edit { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ed-shape-edit > .ed-sec-title { color: var(--ink); font-size: var(--fs-sm); }
+.ed-shape-editgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.ed-shape-editgrid .ed-inputbox { max-width: none; }
+/* 辺の長さをその場で (design 2026-11-20) */
+.ed-plan-lenedit {
+  position: absolute; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 0 10px 0 6px; transform: translate(-50%, -50%);
+  border: 2px solid var(--ai); border-radius: 999px; background: var(--surface); box-shadow: 0 4px 14px rgb(0 0 0 / .25);
+}
+.ed-plan-lenedit[hidden] { display: none; }
+.ed-plan-lenedit input {
+  width: 5.5em; min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--ink); font-family: var(--font-mono);
+  font-size: 16px; font-weight: 700; text-align: right; outline: none;
+}
+.ed-plan-lenedit > span { color: var(--ink-2); font-size: var(--fs-xs); }
+.ed-plan-lenerr {
+  position: absolute; left: 50%; top: calc(100% + 6px); width: max-content; max-width: 220px; transform: translateX(-50%);
+  padding: 4px 8px; border-radius: var(--r-sm, 6px); background: var(--danger, #c62828); color: #fff; font-size: var(--fs-xs); white-space: normal;
+}
+.ed-plan-lenerr[hidden] { display: none; }
+.ed-edge-edit { position: fixed; z-index: 60; }
+.ed-edge-name { color: var(--ink-2); font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; }
+/* 選んだ壁・角の欄は図の上の決まった高さの枠に (design 2026-11-20) */
+.ed-shape-slot {
+  height: min(36vh, 320px); overflow-y: auto; overscroll-behavior: contain; padding: 2px;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.ed-shape-slot[hidden] { display: none; }
+.ed-shape-slothint { margin: 0; padding: 14px 12px; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.6; }
+.ed-shape-slothint[hidden] { display: none; }
+/* 図を大きく・全体を表示・家具を表示 (design 2026-11-20) */
+.ed-plan-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.ed-plan-tools [hidden] { display: none; }
+.ed-plan-tools .ed-btn[aria-pressed="true"] { border-color: var(--ai); color: var(--ai); }
+.ed-plan.is-big { scroll-margin-top: 56px; }
+.ed-plan.is-zoomed .ed-plan-stage { cursor: grab; }
+.app[data-layout="mobile"] .ed-plan-corner::before, .ed-plan.is-big .ed-plan-corner::before { width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; }
+.app[data-layout="mobile"] .ed-plan-knob > span { width: 26px; height: 26px; }
+.app[data-layout="mobile"] .ed-plan-knob.is-push > span, .app[data-layout="mobile"] .ed-plan-knob.is-cut > span { width: 32px; height: 32px; }
 .ed-plan-front { color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.4; letter-spacing: .12em; text-align: center; }
 @media (hover: hover) {
   .ed-plan-corner:hover::before { transform: scale(1.18); }
@@ -701,6 +775,17 @@ polygon.ed-plan-path { fill: var(--ed-ai-soft); }
 .ed-shape-tplpic .ed-mplan { width: 54px; height: 40px; }
 .ed-shape-tpllabel { max-width: 100%; overflow-wrap: anywhere; text-wrap: balance; }
 @media (hover: hover) { .ed-shape-tpl:hover { border-color: var(--ed-ai-ring); background: var(--ed-ai-soft); } }
+/* 天井 on the wall panel: 水平 / 斜め, the two fields and the angle; 天井の形: three side views */
+.ed-shape-ceil { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ed-shape-subtitle { color: var(--ink); font-size: var(--fs-sm); font-weight: 700; }
+.ed-shape-ceil .ed-seg { align-self: flex-start; }
+.ed-shape-slopefields { display: flex; flex-direction: column; gap: 8px; }
+.ed-shape-slopefields .ed-inputbox { max-width: none; }
+.ed-shape-ceilgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ed-shape-ceilgrid .ed-shape-tpllabel { word-break: keep-all; overflow-wrap: normal; } /* 屋根裏 / （片側が斜め） */
+.ed-seg-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.ed-ceil-pic { width: 54px; height: 40px; overflow: visible; }
+.ed-ceil-pic polygon { fill: var(--surface-2, var(--surface)); stroke: var(--ink); stroke-width: 1.5px; stroke-linejoin: round; }
 /* drawing: what to do, 角 n つ with ひとつ戻す and やめる, the refusal */
 .ed-shape-drawing { display: flex; flex-direction: column; gap: 10px; }
 .ed-shape-drawrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
@@ -745,7 +830,7 @@ polygon.ed-plan-path { fill: var(--ed-ai-soft); }
 .ed-seg-btn[aria-pressed="true"] + .ed-seg-btn { box-shadow: none; }
 .app .ed-seg-btn:focus-visible { outline-offset: -4px; border-radius: var(--r-md); }
 .app .ed-seg-btn[aria-pressed="true"]:focus-visible { outline-color: var(--ai-ink); }
-@media (hover: hover) { .ed-seg-btn:hover:not([aria-pressed="true"]) { background: var(--ed-ai-soft); color: var(--ai); } }
+@media (hover: hover) { .ed-seg-btn:hover:not([aria-pressed="true"]):not([aria-disabled="true"]) { background: var(--ed-ai-soft); color: var(--ai); } }
 
 /* 段と仕切り of a desk with several parts: which part is edited */
 .ed-partsw { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1044,3 +1129,40 @@ polygon.ed-plan-path { fill: var(--ed-ai-soft); }
 .app[data-layout="mobile"] .ed-size-step { width: 52px; }
 @media (pointer: coarse) { .ed-size-step { width: 52px; } }
 .ed-size-step:active { background: var(--ed-ai-soft); color: var(--ai); }
+
+/* 家具 / 部屋 (design 2026-11-19): what 編集モード edits, across the top of the room view */
+.ed-seg.ed-part { align-self: stretch; height: 44px; }
+/* 戻す・やり直す (design 2026-11-20) */
+.ed-undo { display: flex; gap: 8px; }
+.ed-undo .ed-btn { flex: 1; }
+.ed-shapeview > .ed-undo { position: sticky; top: 0; z-index: 3; padding: 6px 0; background: var(--surface); }
+.ed-part .ed-seg-btn { flex: 1; font-size: var(--fs-md); }
+.ed-roomview[data-part="room"] > .ed-shape-sec { padding-top: 0; border-top: 0; }
+/* ハンガーラックの形 (design 2026-11-18 §4): the カバー付きハンガーラック's cover over its see-through cells (the twin of
+   app.css's .elev-cover). New selectors only. */
+.ed-front-cover {
+  border-radius: 4px 4px 2px 2px; box-shadow: inset 0 0 0 1px var(--edge-c);
+  background: linear-gradient(var(--knob), var(--knob)) 50% 0 / 2px 100% no-repeat, var(--f-color, var(--paper));
+}
+.ed-front-cell[data-face="cover"] { background: transparent; box-shadow: none; outline: 1px dashed var(--leaf-line); outline-offset: -2px; }
+.ed-front-cell[data-face="cover"] > .ed-front-label { position: relative; z-index: 1; }
+.ed-front-cell[data-face="cover"].is-danger > .ed-front-label { z-index: auto; }
+.ed-mini-cover {
+  border-radius: 1px; box-shadow: inset 0 0 0 .5px var(--edge-c);
+  background: linear-gradient(var(--knob), var(--knob)) 50% 0 / .5px 100% no-repeat, var(--f-color, var(--paper));
+}
+.ed-mini-cell[data-face="cover"] { background: transparent; box-shadow: none; }
+/* 動かす: a door's or window's ← → ↑ ↓ (design 2026-11-18 §2) */
+.ed-open-move .ed-shape-help { margin-top: 4px; }
+.ed-move-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.ed-move-step {
+  width: var(--ed-h); height: var(--ed-h); border-radius: var(--r-md); outline: 1px solid var(--line); outline-offset: -1px;
+  background: var(--surface); touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.app[data-layout="mobile"] .ed-move-step { width: 52px; }
+@media (pointer: coarse) { .ed-move-step { width: 52px; } }
+.ed-move-step:active { background: var(--ed-ai-soft); color: var(--ai); }
+.ed-move-step.ed-rot-l svg { transform: rotate(-90deg); }
+.ed-move-step.ed-rot-r svg { transform: rotate(90deg); }
+.ed-move-step.ed-rot-d svg { transform: rotate(180deg); }

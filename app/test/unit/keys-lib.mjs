@@ -29,3 +29,12 @@ export const NEW20 = Object.freeze([
 // The 68 older keys of a list of keys, in its order. The search pins of older words compare through it: a round-3
 // preset may match an older word, the older presets keep their order among themselves.
 export const old68 = (keys) => keys.filter((k) => OLD68.includes(k));
+
+// Version 11's catalog (rounds 0–3): PRESET_KEYS.slice(0, 88) for good.
+export const OLD88 = Object.freeze([...OLD68, ...NEW20]);
+
+// ハンガーラックの形 (design 2026-11-18 §1), after `tatamiunit` in this order.
+export const NEW5 = Object.freeze(['ahanger', 'tensionhanger', 'wallhanger', 'cornerhanger', 'coverhanger']);
+
+// The 88 older keys of a list of keys, in its order (search pins of round-3 words compare through it).
+export const old88 = (keys) => keys.filter((k) => OLD88.includes(k));

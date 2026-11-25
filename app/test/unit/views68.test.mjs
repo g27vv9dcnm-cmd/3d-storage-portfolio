@@ -73,7 +73,7 @@ const marks = (list) => cellEntries(list).map((e) => (e.leaf ? `${e.leaf}/${e.fa
 const viewOf = (key) => paint(m, stablePiece(m, key)).ui.list;
 
 test('twins: frontView (ui.js) and frontShapes (editor.js) draw the same list for every preset (88) and the variants', () => {
-  assert.equal(m.PRESET_KEYS.length, 88);
+  assert.equal(m.PRESET_KEYS.length, 93);   // + ハンガーラックの形 (design 2026-11-18)
   assert.deepEqual(m.PRESET_KEYS.slice(0, 68), OLD68);
   for (const key of m.PRESET_KEYS) {
     const { ui, editor } = asJson(paint(m, stablePiece(m, key)));

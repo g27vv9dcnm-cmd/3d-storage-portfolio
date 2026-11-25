@@ -145,7 +145,7 @@ test('older presets: no counter, no table layout, no vanity leaves, the same par
   }
   // Of the 22, the システムキッチン and the 洗面化粧台 have a counter, the センターテーブル a table layout, and the
   // 洗面化粧台 alone a summary, leaves of its own and parts. (Design 2026-11-12's 20 follow the 68: presets88.)
-  assert.equal(m.PRESET_KEYS.length, 88);
+  assert.equal(m.PRESET_KEYS.length, 93);   // + ハンガーラックの形 (design 2026-11-18)
   assert.deepEqual(m.PRESET_KEYS.slice(46, 68), NEW22);
   for (const key of NEW22) {
     const f = piece(key);

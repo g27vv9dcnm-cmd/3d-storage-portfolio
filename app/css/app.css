@@ -1091,3 +1091,19 @@ body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
     transition-duration: 1ms !important; scroll-behavior: auto !important;
   }
 }
+
+/* ---- ハンガーラックの形 (design 2026-11-18 §4): the カバー付きハンガーラック's cover — its fabric front (the rack's
+   colour) with a zipper down the middle, over its cells, which show through it as dashed lines, as behind a 折れ戸. New
+   selectors only. */
+.elev-cover {
+  border-radius: 4px 4px 2px 2px; box-shadow: inset 0 0 0 1px var(--edge-c);
+  background: linear-gradient(var(--knob), var(--knob)) 50% 0 / 2px 100% no-repeat, var(--f-color, var(--paper));
+}
+.elev-cell[data-face="cover"] { background: transparent; box-shadow: none; outline: 1px dashed var(--leaf-line); outline-offset: -2px; }
+.elev-cell[data-face="cover"] > :is(.elev-inner, .elev-badge) { position: relative; z-index: 1; }
+.elev .elev-cell[data-face="cover"] .knob { display: none; }
+.mini-cover {
+  border-radius: 1px; box-shadow: inset 0 0 0 .5px var(--edge-c);
+  background: linear-gradient(var(--knob), var(--knob)) 50% 0 / 1px 100% no-repeat, var(--f-color, var(--paper));
+}
+.mini .mini-cell[data-face="cover"] { background: transparent; box-shadow: none; }

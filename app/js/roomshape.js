@@ -22,6 +22,8 @@ export const SHAPE_MSG = Object.freeze({
   cornersMin: '角は3つより少なくできません',
   templateSmall: 'この大きさの部屋では、この形にできません。',
   drawMax: '角は12個までです。最初の角を押して形を閉じてください。',
+  pushBad: 'この長さにすると、壁が短くなりすぎるか交差するため、できません。',
+  cutBad: 'この長さで切ると、壁が短くなりすぎるか交差するため、できません。',
 });
 
 const EPS = 1e-6;
@@ -211,6 +213,46 @@ export function setWallLength(outline, wallId, length) {
   return passOn(outline, k, { x: d * w.ux, z: d * w.uz }, SHAPE_MSG.lengthBad);
 }
 
+// How far into the room a wall's middle sees, straight in along its inward normal, to the nearest wall in front (cm);
+// 0 for an unknown wall. The 3D handle of a slope's 斜めの幅 stops there.
+export function wallReach(outline, wallId) {
+  const w = Array.isArray(outline) && outline.length >= 3 ? wallsOf(outline).find((x) => x.id === wallId) : null;
+  if (!w || !(w.length > 0)) return 0;
+  const p = { x: (w.a.x + w.b.x) / 2, z: (w.a.z + w.b.z) / 2 };
+  let best = Infinity;
+  for (const e of wallsOf(outline)) {
+    const ex = e.b.x - e.a.x, ez = e.b.z - e.a.z;
+    const den = w.nx * ez - w.nz * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((e.a.x - p.x) * ez - (e.a.z - p.z) * ex) / den;
+    const u = ((e.a.x - p.x) * w.nz - (e.a.z - p.z) * w.nx) / den;
+    if (t > 0.5 && u >= -1e-9 && u <= 1 + 1e-9) best = Math.min(best, t);
+  }
+  return Number.isFinite(best) ? best : 0;
+}
+
+// Wall k moved straight in by `offset` cm (out when it is negative), as a handle in 3D drags it (design 2026-11-11
+// §1B): each of its corners slides along the wall next to it, so those keep their directions; a neighbour on the
+// wall's own line (no slide would do) lets that corner move straight in. Nothing is checked here (editProblem is).
+export function moveWall(outline, wallId, offset) {
+  const k = indexOf(outline, wallId);
+  const d = Number(offset);
+  if (k < 0 || !Number.isFinite(d)) return outline;
+  const n = outline.length;
+  const ws = wallsOf(outline);
+  const w = ws[k], before = ws[(k - 1 + n) % n], after = ws[(k + 1) % n];
+  const slide = (u) => {
+    const along = u.ux * w.nx + u.uz * w.nz;
+    return Math.abs(along) < 0.05 ? { x: w.nx * d, z: w.nz * d } : { x: (u.ux * d) / along, z: (u.uz * d) / along };
+  };
+  const a = slide(before), b = slide(after);
+  return outline.map((p, i) => {
+    if (i === k) return { ...p, x: p.x + a.x, z: p.z + a.z };
+    if (i === (k + 1) % n) return { ...p, x: p.x + b.x, z: p.z + b.z };
+    return p;
+  });
+}
+
 // Corner k gets the inside angle θ: wall k turns about corner k (its length kept), so its direction is the direction
 // of the wall before it turned by 180° − θ (positive from +x toward +z), and the move of corner k + 1 is passed on as
 // for a length. Wall k may turn any way (a 270° notch made straight turns it by 90°): only the walls that stretch
@@ -283,6 +325,134 @@ export function removeCorner(outline, cornerId) {
   const next = outline.filter((_, i) => i !== k).map(copy);
   const problem = editProblem(next);
   return problem ? { error: problem } : { outline: next };
+}
+
+// ------------------------------------------------------------------- push and cut (design 2026-11-15)
+
+// Corners `touched` (by id) that sit on the corner before them or on the line through their neighbours go, one at a time,
+// until none does. Corners the edit did not touch stay, and so do corners that were already straight before it
+// (角を足す makes those on purpose). Of two corners on one spot the new one goes first, then the one the edit moved,
+// then the later one. An old corner that goes for being straight hands its id to a new neighbour, so its wall keeps
+// its name (doors and windows are kept by wall id).
+function tidy(outline, input, touched, fresh, moved = new Set()) {
+  const straight = new Set();
+  input.forEach((c, i) => {
+    const m = input.length, p = input[(i - 1 + m) % m], q = input[(i + 1) % m];
+    const ax = c.x - p.x, az = c.z - p.z, bx = q.x - c.x, bz = q.z - c.z;
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+    if (la > 1e-6 && lb > 1e-6 && Math.abs(ax * bz - az * bx) <= 1e-9 * la * lb + 1e-9 && ax * bx + az * bz > 0) straight.add(c.id);
+  });
+  let next = outline.map(copy);
+  const rank = (id) => (fresh.has(id) ? 0 : moved.has(id) ? 1 : 2);
+  for (let changed = true; changed && next.length > SHAPE_LIMITS.cornersMin - 1;) {
+    changed = false;
+    const n = next.length;
+    for (let i = 0; i < n; i++) {
+      const pi = (i - 1 + n) % n, p = next[pi], c = next[i], q = next[(i + 1) % n];
+      if (Math.hypot(c.x - p.x, c.z - p.z) < 1e-6) {
+        const tc = touched.has(c.id), tp = touched.has(p.id);
+        if (!tc && !tp) continue;
+        const drop = tc && tp ? (rank(p.id) < rank(c.id) ? pi : i) : tc ? i : pi;
+        next = next.filter((_, j) => j !== drop);
+        changed = true;
+        break;
+      }
+      if (!touched.has(c.id) || straight.has(c.id)) continue;
+      const ax = c.x - p.x, az = c.z - p.z, bx = q.x - c.x, bz = q.z - c.z;
+      const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+      if (lb < 1e-6) continue;   // on top of the next one: dealt with when that one is reached
+      // On the line through its neighbours: straight through, or the tip of a spur folding back (a whole wall moved in).
+      if (Math.abs(ax * bz - az * bx) <= 1e-9 * la * lb + 1e-9) {
+        if (!fresh.has(c.id)) {
+          const heir = fresh.has(p.id) ? pi : fresh.has(q.id) ? (i + 1) % n : -1;
+          if (heir >= 0) next[heir] = { ...next[heir], id: c.id };
+        }
+        next = next.filter((_, j) => j !== i);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return next;
+}
+
+// The outline an edit made, tidied, or why it cannot be: more corners than allowed, or any other problem (`fail`).
+function finishEdit(outline, before, next, touched, fresh, fail, moved) {
+  const out = tidy(next, before, touched, fresh, moved).map((p) => ({ id: p.id, x: round6(p.x), z: round6(p.z) }));
+  if (sameShape(out, before)) return { outline: before.map(copy), same: true };
+  if (out.length > SHAPE_LIMITS.cornersMax) return { error: SHAPE_MSG.cornersMax };
+  return outlineProblem(out) ? { error: fail } : { outline: out };
+}
+
+// Where the line through a (direction u) meets the line through b (direction v); null when they are parallel.
+function meet(a, u, b, v) {
+  const det = u.x * v.z - u.z * v.x;
+  if (Math.abs(det) < 1e-9) return null;
+  const t = ((b.x - a.x) * v.z - (b.z - a.z) * v.x) / det;
+  return { x: a.x + u.x * t, z: a.z + u.z * t };
+}
+
+// 壁を押し出す: on wall k (corner k → corner k + 1), the part from `from` to `from + width` cm (from corner k) moves
+// out of the room by d1 at its start (①) and d2 at its end (②); negative moves in. Equal moves keep the part parallel to
+// the wall, different ones slant it (design 2026-11-15). The whole wall moves its two corners along the walls beside it
+// (so those stretch or shrink, slanted or not), unless a wall beside it runs the same way as it.
+export function pushWall(outline, wallId, { from, width, d1, d2 } = {}, { rand = Math.random } = {}) {
+  const a0 = numberOf(from), w0 = numberOf(width), m1 = numberOf(d1), m2 = numberOf(d2 ?? d1);
+  if (![a0, w0, m1, m2].every(Number.isFinite)) return { error: SHAPE_MSG.numberOnly };
+  const k = indexOf(outline, wallId);
+  if (k < 0) return { error: SHAPE_MSG.data };
+  const n = outline.length, walls = wallsOf(outline), w = walls[k];
+  const a = Math.max(0, Math.min(w.length, a0)), b = Math.max(a, Math.min(w.length, a0 + w0));
+  if (b - a < SHAPE_LIMITS.wallMin - EPS && b - a < w.length - EPS) return { error: SHAPE_MSG.wallShort };
+  const ox = 0 - w.nx, oz = 0 - w.nz;   // out of the room
+  const pt = (t, d) => ({ x: w.a.x + w.ux * t + ox * d, z: w.a.z + w.uz * t + oz * d });
+  const k1 = (k + 1) % n;
+  if (a < EPS && b > w.length - EPS) {
+    if (Math.abs(m1) < EPS && Math.abs(m2) < EPS) return { outline: outline.map(copy), same: true };
+    const s = pt(0, m1), e = pt(w.length, m2), dir = { x: e.x - s.x, z: e.z - s.z };
+    const pw = walls[(k - 1 + n) % n], nw = walls[k1];
+    const P = meet(s, dir, pw.a, { x: pw.ux, z: pw.uz }), Q = meet(s, dir, nw.a, { x: nw.ux, z: nw.uz });
+    if (P && Q) {
+      // The walls beside it must still run the way they did, and the moved wall too.
+      const okP = (P.x - pw.a.x) * pw.ux + (P.z - pw.a.z) * pw.uz > EPS;
+      const okQ = (nw.b.x - Q.x) * nw.ux + (nw.b.z - Q.z) * nw.uz > EPS;
+      const okW = (Q.x - P.x) * w.ux + (Q.z - P.z) * w.uz > EPS;
+      if (!okP || !okQ || !okW) return { error: SHAPE_MSG.pushBad };
+      const next = outline.map((c, i) => (i === k ? { id: c.id, ...P } : i === k1 ? { id: c.id, ...Q } : copy(c)));
+      const ids = new Set([outline[k].id, outline[k1].id]);
+      return finishEdit(outline, outline, next, ids, new Set(), SHAPE_MSG.pushBad, ids);
+    }
+  }
+  const ids = [];
+  const fresh = () => {
+    const id = newCornerId([...outline, ...ids.map((x) => ({ id: x }))], rand);
+    ids.push(id);
+    return id;
+  };
+  const added = [pt(a, 0), pt(a, m1), pt(b, m2), pt(b, 0)].map((p) => ({ id: fresh(), ...p }));
+  const next = [...outline.slice(0, k + 1).map(copy), ...added, ...outline.slice(k + 1).map(copy)];
+  const touched = new Set([outline[k].id, outline[k1].id, ...ids]);
+  return finishEdit(outline, outline, next, touched, new Set(ids), SHAPE_MSG.pushBad);
+}
+
+// 角を斜めに切る: corner k becomes two corners, c1 cm back along the wall before it (①) and c2 cm on along the wall
+// after it (②), clamped to those walls. The second keeps the corner's id, so the wall after it keeps its name. A notch
+// (an inside angle over 180°) cut this way is filled on a slant.
+export function cutCorner(outline, cornerId, c1, c2, { rand = Math.random } = {}) {
+  const v1 = numberOf(c1), v2 = numberOf(c2 ?? c1);
+  if (!Number.isFinite(v1) || !Number.isFinite(v2)) return { error: SHAPE_MSG.numberOnly };
+  const k = indexOf(outline, cornerId);
+  if (k < 0) return { error: SHAPE_MSG.data };
+  const n = outline.length, walls = wallsOf(outline);
+  const before = walls[(k - 1 + n) % n], after = walls[k], c = outline[k];
+  const s1 = Math.max(0, Math.min(before.length, v1)), s2 = Math.max(0, Math.min(after.length, v2));
+  if (!(s1 > 0 && s2 > 0)) return { outline: outline.map(copy), same: true };
+  const id = newCornerId(outline, rand);
+  const p1 = { id, x: c.x - before.ux * s1, z: c.z - before.uz * s1 };
+  const p2 = { id: c.id, x: c.x + after.ux * s2, z: c.z + after.uz * s2 };
+  const next = [...outline.slice(0, k).map(copy), p1, p2, ...outline.slice(k + 1).map(copy)];
+  const touched = new Set([id, c.id, outline[(k - 1 + n) % n].id, outline[(k + 1) % n].id]);
+  return finishEdit(outline, outline, next, touched, new Set([id]), SHAPE_MSG.cutBad, new Set([c.id]));
 }
 
 // ------------------------------------------------------------------------------------------- templates (design §7.2)

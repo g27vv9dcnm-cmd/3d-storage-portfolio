@@ -514,6 +514,7 @@ async function allPresets() {
     await page.getByRole('button', { name: '部屋を作る' }).first().click();
     check('a room is made', await until(page, () => window.__shimai.getState().rooms.length === 1
       && window.__shimai.editor.debugInfo().view === 'room'));
+    await page.locator('.ed-roomview [data-act="edit-part"] [data-value="room"]').click();
     for (const [label, value] of [['横幅（cm）', '2000'], ['奥行き（cm）', '1600']]) {
       await typeField(page.locator('.ed-roomview').getByLabel(label, { exact: true }), value);
     }

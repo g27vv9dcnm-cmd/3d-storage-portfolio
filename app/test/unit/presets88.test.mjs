@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as m from '../../js/model.js';
-import { OLD68, NEW20, old68 } from './keys-lib.mjs';
+import { OLD68, NEW20, OLD88, old68, old88 } from './keys-lib.mjs';
 
 const EPS = 1e-9;
 const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg ?? ''} ${a} ≉ ${b}`);
@@ -90,15 +90,16 @@ const cabKey = (f) => m.furnitureParts(f).find((p) => p.role === 'mirrorcab').ke
 // ----------------------------------------------------------------------------------------------- catalog (§2.6)
 
 test('catalog: 88 presets, the 68 of Version 9 as they were, then the 20 of Appendix A in its order', () => {
-  assert.equal(m.PRESET_KEYS.length, 88);
+  assert.equal(m.PRESET_KEYS.length, 93);           // + ハンガーラックの形 (design 2026-11-18), after these 88
   assert.deepEqual(m.PRESET_KEYS.slice(0, 68), OLD68);
-  assert.deepEqual(m.PRESET_KEYS.slice(68), NEW20);
-  assert.deepEqual(Object.keys(m.PRESETS), [...OLD68, ...NEW20]);
-  assert.equal(new Set(m.PRESET_KEYS).size, 88);
+  assert.deepEqual(m.PRESET_KEYS.slice(68, 88), NEW20);
+  assert.deepEqual(Object.keys(m.PRESETS).slice(0, 88), [...OLD68, ...NEW20]);
+  assert.equal(new Set(m.PRESET_KEYS).size, 93);
   // No new category: each of the 20 has one of the ten, and a category's presets keep their catalog order (the older
   // ones first, then round 3's as Appendix A lists them) — the order the catalog shows them in.
   assert.equal(m.CATEGORIES.length, 10);
-  const keysOf = (cat) => m.PRESET_KEYS.filter((k) => m.PRESETS[k].category === cat);
+  // (the 88 of Version 11; ハンガーラックの形 adds five to 棚・ラック after them: hangers93.test.mjs)
+  const keysOf = (cat) => OLD88.filter((k) => m.PRESETS[k].category === cat);
   const counts = Object.fromEntries(m.CATEGORIES.map((c) => [c.key, keysOf(c.key).length]));
   assert.deepEqual(counts, { desk: 9, bed: 12, shelf: 11, storage: 13, small: 9, other: 1, kitchen: 12, washroom: 7, entrance: 6, living: 8 });
   const added = {
@@ -717,7 +718,8 @@ test('searchPresets: each of the 20 by its label, by a kana reading typed kana b
     TV台: ['tvboard', 'flaptvboard', 'drawertvboard'],
     テレビ: ['tvboard', 'flaptvboard', 'drawertvboard'],
   };
-  for (const [q, want] of Object.entries(SEARCHES)) assert.deepEqual(m.searchPresets(q), want, q);
+  // (compared on the 88 of Version 11: a ハンガーラックの形 preset may match a word too, design 2026-11-18)
+  for (const [q, want] of Object.entries(SEARCHES)) assert.deepEqual(old88(m.searchPresets(q)), want, q);
   // Each of the 20 is in one of those lists or more, and the older presets of each list keep their order.
   const listed = new Set(Object.values(SEARCHES).flat());
   for (const key of NEW20) assert.ok(listed.has(key), `${key} is pinned in a search`);
@@ -730,7 +732,7 @@ test('searchPresets: each of the 20 by its label, by a kana reading typed kana b
   assert.deepEqual(m.searchPresets('引き戸 下駄箱'), ['slideshoebox']);
   assert.deepEqual(m.searchPresets('フラップ テレビ'), ['flaptvboard']);
   assert.deepEqual(m.searchPresets('洗面台 引き出し'), ['vanitydrawer', 'vanityslide']);
-  assert.deepEqual(m.searchPresets(''), [...OLD68, ...NEW20]);
+  assert.deepEqual(m.searchPresets('').slice(0, 88), [...OLD68, ...NEW20]);
 });
 
 // The score searchPresets gives one word for one preset (its rules, restated): only to check ties above.

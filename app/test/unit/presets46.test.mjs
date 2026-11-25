@@ -116,7 +116,7 @@ const BED_WORDS = ['ベッド', '寝台'];
 test('catalog: 46 presets, each new one after the old ones of its category, in the order of design §1', () => {
   assert.deepEqual([...m.PRESET_KEYS.slice(0, 46)].sort(), [...OLD, ...NEW].sort());
   // Rounds 0–2 (the first 68 keys); design 2026-11-12's 20 follow them, each in its own category (presets88).
-  assert.equal(m.PRESET_KEYS.length, 88);
+  assert.equal(m.PRESET_KEYS.length, 93);   // + ハンガーラックの形 (design 2026-11-18)
   assert.deepEqual(m.PRESET_KEYS.slice(0, 68), OLD68);
   const keysOf = (cat) => OLD68.filter((k) => m.PRESETS[k].category === cat);
   const byType = m.CATEGORIES.filter((c) => !c.place);   // design 2026-11-06 §2.1: the categories by place come after

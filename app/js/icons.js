@@ -31,6 +31,10 @@ const PATHS = {
   // データ: a sheet with rows (物の一覧), saving into a tray (バックアップを保存), turning back (バックアップから戻す).
   table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/>',
   download: '<path d="M12 4v10.5M7.8 10.3 12 14.5l4.2-4.2"/><path d="M4.5 14.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+  expand: '<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>',
+  shrink: '<path d="M14 10h5M14 10V5M10 14H5M10 14v5M14 10l6-6M10 14l-6 6"/>',
   restore: '<path d="M5 12.5a7 7 0 1 0 2.1-5L5 9.6"/><path d="M5 4.8v4.8h4.8"/><path d="M12 8.5V12l2.6 1.6"/>',
   refresh: '<path d="M19.5 10A7.8 7.8 0 0 0 5.7 7.2L4 9M4 4.5V9h4.5"/><path d="M4.5 14a7.8 7.8 0 0 0 13.8 2.8L20 15M20 19.5V15h-4.5"/>',
   home: '<path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h12V9.5"/>',
