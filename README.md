@@ -4,7 +4,7 @@
 自分の部屋を3Dで作り、棚や引き出しに入れた物を登録しておくと、名前で検索したときに
 その家具の引き出しが3Dの中で開いて、しまった場所を見せてくれます。
 
-▶ **デモ:** https://g27vv9dcnm-cmd.github.io/REPO_NAME/ （サンプルの部屋で、登録・検索・編集をそのまま試せます）
+▶ **デモ:** https://g27vv9dcnm-cmd.github.io/3d-storage-portfolio/ （サンプルの部屋で、登録・検索・編集をそのまま試せます）
 
 ![パソコンで「ハサミ」を検索したところ。デスクの引き出しが開いて光る](docs/screenshots/pc-search-reveal.jpg)
 
